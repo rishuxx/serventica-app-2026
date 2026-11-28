@@ -51,7 +51,7 @@ import { SelectLocationScreen } from '../../location/screens/SelectLocationScree
 import { DispatchService } from '../../../services/DispatchService';
 
 interface CartDrawerModalProps {
-  onProceedToBooking?: (bookingData: any) => void;
+  onProceedToBooking?: (bookingId: string) => void;
   onSelectService?: (service: { id: string; slug?: string; name?: string }) => void;
 }
 
@@ -226,7 +226,9 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({ onProceedToBoo
   const [isLocationPickerOpen, setIsLocationPickerOpen] = useState<boolean>(false);
   const [paymentStatus, setPaymentStatus] = useState<PaymentFlowStatus>('IDLE');
   const [paymentErrorMessage, setPaymentErrorMessage] = useState<string | null>(null);
-  const [transactionResult, setTransactionResult] = useState<OrchestratedPaymentResult | null>(null);
+  const [transactionResult, setTransactionResult] = useState<
+    (OrchestratedPaymentResult & { bookingId: string }) | null
+  >(null);
   const [installedUpiApps, setInstalledUpiApps] = useState<InstalledUpiApp[]>([]);
   const [isDetectingApps, setIsDetectingApps] = useState<boolean>(false);
   const [cardNumber, setCardNumber] = useState<string>('');
@@ -454,9 +456,9 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({ onProceedToBoo
           paymentMethod: `${targetUpiApp.name} UPI`,
         });
 
-        const successRes: OrchestratedPaymentResult = {
+        const successRes = {
           success: true,
-          bookingId: session.bookingId,
+          bookingId: ensureUuid(session.bookingId),
           bookingNumber: session.bookingNumber,
           paymentId: session.paymentId,
           transactionId: `UPI-${targetUpiApp.name.toUpperCase()}-${session.bookingNumber}`,
@@ -464,11 +466,11 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({ onProceedToBoo
           currency: session.currency,
           paymentMethod: `${targetUpiApp.name} UPI`,
           status: 'CAPTURED',
-        };
+        } satisfies OrchestratedPaymentResult;
 
         // Persist booking record into repository so it appears immediately in Orders / Bookings screen
         await persistConfirmedBooking(
-          session.bookingId,
+          successRes.bookingId,
           session.bookingNumber,
           `${targetUpiApp.name} UPI`,
           session.amountRupees,
@@ -479,13 +481,6 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({ onProceedToBoo
         setTransactionResult(successRes);
         clearCart();
 
-        onProceedToBooking?.({
-          bookingId: successRes.bookingId,
-          bookingNumber: successRes.bookingNumber,
-          transactionId: successRes.transactionId,
-          paymentMethod: successRes.paymentMethod,
-          amount: successRes.amount,
-        });
         return;
       }
 
@@ -535,14 +530,6 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({ onProceedToBoo
         setPaymentStatus('SUCCESS');
         setTransactionResult({ ...res, bookingId: safeBookingId, bookingNumber: safeBookingNumber });
         clearCart();
-
-        onProceedToBooking?.({
-          bookingId: safeBookingId,
-          bookingNumber: safeBookingNumber,
-          transactionId: res.transactionId,
-          paymentMethod: res.paymentMethod,
-          amount: res.amount,
-        });
       } else {
         if (res.status === 'CANCELLED') {
           setPaymentStatus('CANCELLED');
@@ -680,14 +667,19 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({ onProceedToBoo
     }
   };
 
-  const handleDismissSuccess = () => {
-    const lastResult = transactionResult;
-    setTransactionResult(null);
-    setPaymentStatus('IDLE');
-    closeCartDrawer();
-    if (lastResult) {
-      onProceedToBooking?.(lastResult);
+  const handleClose = () => {
+    if (transactionResult) {
+      setTransactionResult(null);
+      setPaymentStatus('IDLE');
     }
+    closeCartDrawer();
+  };
+
+  const handleViewBooking = () => {
+    if (!transactionResult) return;
+    const { bookingId } = transactionResult;
+    handleClose();
+    onProceedToBooking?.(bookingId);
   };
 
   return (
@@ -695,13 +687,14 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({ onProceedToBoo
       visible={isCartDrawerOpen}
       animationType="slide"
       transparent={true}
-      onRequestClose={closeCartDrawer}
+      onRequestClose={handleClose}
     >
       <View style={styles.backdrop}>
-        <TouchableOpacity style={styles.dismissOverlay} activeOpacity={1} onPress={closeCartDrawer} />
+        <TouchableOpacity style={styles.dismissOverlay} activeOpacity={1} onPress={handleClose} />
 
-        {transactionResult ? (
+        {isCartDrawerOpen && transactionResult ? (
           <BookingSuccessSheet
+            key={transactionResult.bookingId}
             transactionResult={transactionResult}
             customerName={
               profile?.first_name
@@ -712,8 +705,8 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({ onProceedToBoo
             selectedDate={selectedDate}
             bookingMode={bookingMode}
             verificationOtp={confirmedOtp}
-            onClose={closeCartDrawer}
-            onViewBooking={handleDismissSuccess}
+            onClose={handleClose}
+            onViewBooking={handleViewBooking}
           />
         ) : (
           <View style={styles.sheetContainer}>

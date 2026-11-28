@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useCallback, useRef, useEffect } from 'react';
 import {
   StyleSheet,
   View,
@@ -9,7 +9,7 @@ import {
   Easing,
 } from 'react-native';
 import { X, ArrowRight, Check } from 'lucide-react-native';
-import { ServenticaTokens, Fonts } from '../../../../../../packages/design-system/src';
+import { Fonts } from '../../../../../../packages/design-system/src';
 import { OrchestratedPaymentResult } from '../../../services/payment/PaymentOrchestrator';
 
 const GREEN = '#45A878';
@@ -17,6 +17,7 @@ const GREEN_TINT = '#E9F7EF';
 const GRAY_TEXT = '#9AA0A8';
 const DARK = '#111827';
 const DIVIDER = '#E5E7EB';
+const AUTO_OPEN_DURATION_MS = 5000;
 
 interface BookingSuccessSheetProps {
   transactionResult: OrchestratedPaymentResult;
@@ -54,6 +55,33 @@ export const BookingSuccessSheet: React.FC<BookingSuccessSheetProps> = ({
   const scaleAnim = useRef(new Animated.Value(0)).current;
   const pulseRingAnim = useRef(new Animated.Value(0.6)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
+  const progress = useRef(new Animated.Value(0)).current;
+  const onViewBookingRef = useRef(onViewBooking);
+  const hasOpenedBooking = useRef(false);
+
+  useEffect(() => {
+    onViewBookingRef.current = onViewBooking;
+  }, [onViewBooking]);
+
+  const openBooking = useCallback(() => {
+    if (hasOpenedBooking.current) return;
+    hasOpenedBooking.current = true;
+    onViewBookingRef.current();
+  }, []);
+
+  useEffect(() => {
+    const countdown = Animated.timing(progress, {
+      toValue: 1,
+      duration: AUTO_OPEN_DURATION_MS,
+      easing: Easing.linear,
+      useNativeDriver: true,
+      isInteraction: false,
+    });
+    countdown.start(({ finished }) => {
+      if (finished) openBooking();
+    });
+    return () => countdown.stop();
+  }, [progress, openBooking]);
 
   useEffect(() => {
     // 1. Entrance Pop Animation
@@ -107,7 +135,7 @@ export const BookingSuccessSheet: React.FC<BookingSuccessSheetProps> = ({
       {/* Header */}
       <View style={styles.header}>
         <View>
-          <Text style={styles.title}>Review Booking</Text>
+          <Text style={styles.title}>Your Booking</Text>
           <Text style={styles.subtitle}>
             {itemCount} {itemCount === 1 ? 'service' : 'services'} • Serventica Certified
           </Text>
@@ -160,6 +188,13 @@ export const BookingSuccessSheet: React.FC<BookingSuccessSheetProps> = ({
           {customerName ? `${customerName}, your` : 'Your'} booking is confirmed for{' '}
           {bookingDateText}. Our partner will contact you shortly.
         </Text>
+        <View
+          style={styles.progressTrack}
+          accessibilityRole="progressbar"
+          accessibilityLabel="Opening your booking automatically"
+        >
+          <Animated.View style={[styles.progressFill, { transform: [{ scaleX: progress }] }]} />
+        </View>
 
         {/* Ticket Perforated Box */}
         <View style={styles.ticket}>
@@ -193,7 +228,7 @@ export const BookingSuccessSheet: React.FC<BookingSuccessSheetProps> = ({
         {/* Main CTA */}
         <TouchableOpacity
           style={styles.cta}
-          onPress={onViewBooking}
+          onPress={openBooking}
           activeOpacity={0.85}
           accessibilityRole="button"
           accessibilityLabel="View Booking"
@@ -296,9 +331,22 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     paddingHorizontal: 12,
   },
+  progressTrack: {
+    width: '100%',
+    height: 5,
+    marginTop: 8,
+    borderRadius: 3,
+    overflow: 'hidden',
+    backgroundColor: GREEN_TINT,
+  },
+  progressFill: {
+    flex: 1,
+    backgroundColor: GREEN,
+    transformOrigin: 'left center',
+  },
   ticket: {
     width: '100%',
-    marginTop: 20,
+    marginTop: 7,
     borderWidth: 1,
     borderColor: DIVIDER,
     borderRadius: 18,

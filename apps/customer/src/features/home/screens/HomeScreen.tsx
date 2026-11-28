@@ -876,10 +876,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
       {/* 7. CART CHECKOUT & EXPRESS SCHEDULING DRAWER */}
       <CartDrawerModal
-        onProceedToBooking={(bookingData) => {
-          console.log('[Serventica Quick Booking Submitted]:', bookingData);
+        onProceedToBooking={(bookingId) => {
+          setSelectedBookingId(bookingId);
           setActiveTab('ORDERS');
-          setActiveAccountRoute('BOOKINGS');
+          setActiveAccountRoute('BOOKING_DETAIL');
         }}
         onSelectService={(service) => {
           setActiveServiceTarget({
