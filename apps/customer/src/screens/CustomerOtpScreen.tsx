@@ -8,16 +8,14 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
-  Dimensions,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { ServenticaTokens } from '../../../../packages/design-system/src';
-import { PhoneNormalizer } from '../../../../packages/utils/src';
 
-const { width } = Dimensions.get('window');
-const RESEND_COOLDOWN_SECONDS = 60;
 const OTP_LENGTH = 6;
+const RESEND_COOLDOWN_SECONDS = 60;
 
 interface CustomerOtpScreenProps {
   phoneNumber: string;
@@ -37,14 +35,17 @@ export const CustomerOtpScreen: React.FC<CustomerOtpScreenProps> = ({
   errorMessage = null,
 }) => {
   const [otpCode, setOtpCode] = useState('');
-  const [cooldown, setCooldown] = useState<number>(RESEND_COOLDOWN_SECONDS);
+  const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_SECONDS);
+  const inputRef = useRef<TextInput>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const inputRef = useRef<TextInput | null>(null);
 
-  const formattedPhone = `+91 ${phoneNumber}`;
-  const isValidOtp = otpCode.trim().length === OTP_LENGTH && /^\d{6}$/.test(otpCode.trim());
+  const cleanDigits = phoneNumber.replace(/\D/g, '');
+  const tenDigits = cleanDigits.length > 10 ? cleanDigits.slice(-10) : cleanDigits;
+  const formattedPhone = `+91 ${tenDigits}`;
 
-  // Resend Countdown Timer
+  const isValidOtp = otpCode.length === OTP_LENGTH;
+
+  // Countdown timer for Resend
   useEffect(() => {
     setCooldown(RESEND_COOLDOWN_SECONDS);
     if (timerRef.current) clearInterval(timerRef.current);
@@ -64,11 +65,20 @@ export const CustomerOtpScreen: React.FC<CustomerOtpScreenProps> = ({
     };
   }, [phoneNumber]);
 
-  const handleTextChange = (text: string) => {
-    const cleaned = text.replace(/[^0-9]/g, '');
+  // Focus input automatically on mount
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      inputRef.current?.focus();
+    }, 200);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const handleOtpChange = (val: string) => {
+    const cleaned = val.replace(/\D/g, '');
     if (cleaned.length <= OTP_LENGTH) {
       setOtpCode(cleaned);
-      if (cleaned.length === OTP_LENGTH) {
+      // Auto-trigger when 6 digits are typed
+      if (cleaned.length === OTP_LENGTH && !isLoading) {
         onVerifyOtp(cleaned);
       }
     }
@@ -94,7 +104,7 @@ export const CustomerOtpScreen: React.FC<CustomerOtpScreenProps> = ({
     }
   };
 
-  const renderOtpBoxes = () => {
+  const renderBoxes = () => {
     const digits = otpCode.split('');
     const boxes = [];
 
@@ -103,10 +113,8 @@ export const CustomerOtpScreen: React.FC<CustomerOtpScreenProps> = ({
       const isFocused = i === digits.length || (i === OTP_LENGTH - 1 && digits.length === OTP_LENGTH);
 
       boxes.push(
-        <TouchableOpacity
+        <View
           key={i}
-          activeOpacity={0.9}
-          onPress={() => inputRef.current?.focus()}
           style={[
             styles.otpBox,
             digit ? styles.otpBoxFilled : null,
@@ -114,8 +122,8 @@ export const CustomerOtpScreen: React.FC<CustomerOtpScreenProps> = ({
             errorMessage ? styles.otpBoxError : null,
           ]}
         >
-          <Text style={styles.otpDigitText}>{digit}</Text>
-        </TouchableOpacity>
+          <Text style={styles.otpDigit}>{digit}</Text>
+        </View>
       );
     }
     return boxes;
@@ -124,58 +132,74 @@ export const CustomerOtpScreen: React.FC<CustomerOtpScreenProps> = ({
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
       <KeyboardAvoidingView
-        style={styles.keyboardView}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.keyboardView}
       >
         <View style={styles.content}>
-          {/* Top Header with Back Arrow & Title */}
-          <View style={styles.topHeader}>
+          {/* Header */}
+          <View style={styles.header}>
             <TouchableOpacity
               onPress={onBackToPhone}
-              style={styles.backButton}
               disabled={isLoading}
+              style={styles.backButton}
               activeOpacity={0.7}
-              hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
-              accessibilityRole="button"
-              accessibilityLabel="Back"
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             >
               <ArrowLeft size={24} color="#0F172A" />
             </TouchableOpacity>
-
-            <Text style={styles.topHeaderTitle}>OTP verification</Text>
+            <Text style={styles.headerTitle}>OTP verification</Text>
           </View>
 
-          {/* Center Form Section */}
+          {/* Form */}
           <View style={styles.formSection}>
             <Text style={styles.mainTitle}>Enter the OTP sent to</Text>
             <Text style={styles.phoneTitle}>{formattedPhone}</Text>
 
-            {/* Hidden Real TextInput for Native Keyboard */}
+            {/* Interactive 6-digit box row */}
+            <Pressable
+              onPress={() => inputRef.current?.focus()}
+              style={styles.boxesRow}
+            >
+              {renderBoxes()}
+            </Pressable>
+
+            {/* Hidden actual TextInput */}
             <TextInput
               ref={inputRef}
               style={styles.hiddenInput}
-              keyboardType="numeric"
+              keyboardType="number-pad"
               maxLength={OTP_LENGTH}
               value={otpCode}
-              onChangeText={handleTextChange}
-              autoFocus
+              onChangeText={handleOtpChange}
               editable={!isLoading}
+              autoFocus
               textContentType="oneTimeCode"
-              autoComplete="sms-otp"
             />
-
-            {/* 6 Clean Rounded OTP Boxes */}
-            <View style={styles.otpBoxesRow}>
-              {renderOtpBoxes()}
-            </View>
 
             {/* Error Message */}
             {errorMessage ? (
               <Text style={styles.errorText}>{errorMessage}</Text>
             ) : null}
 
-            {/* Resend SMS with Live Countdown */}
-            <View style={styles.resendSection}>
+            {/* Verify Button */}
+            <TouchableOpacity
+              style={[
+                styles.verifyButton,
+                (!isValidOtp || isLoading) && styles.verifyButtonDisabled,
+              ]}
+              onPress={() => isValidOtp && !isLoading && onVerifyOtp(otpCode)}
+              disabled={!isValidOtp || isLoading}
+              activeOpacity={0.85}
+            >
+              {isLoading ? (
+                <ActivityIndicator color="#FFFFFF" size="small" />
+              ) : (
+                <Text style={styles.verifyButtonText}>Verify OTP →</Text>
+              )}
+            </TouchableOpacity>
+
+            {/* Resend Countdown */}
+            <View style={styles.resendRow}>
               {cooldown > 0 ? (
                 <Text style={styles.resendTimerText}>
                   Resend SMS in <Text style={styles.timerHighlight}>{cooldown}s</Text>
@@ -186,12 +210,6 @@ export const CustomerOtpScreen: React.FC<CustomerOtpScreenProps> = ({
                 </TouchableOpacity>
               )}
             </View>
-
-            {isLoading && (
-              <View style={styles.loadingContainer}>
-                <ActivityIndicator color="#EAB308" size="small" />
-              </View>
-            )}
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -211,7 +229,7 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 24,
   },
-  topHeader: {
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingTop: 12,
@@ -221,7 +239,7 @@ const styles = StyleSheet.create({
     padding: 4,
     marginRight: 16,
   },
-  topHeaderTitle: {
+  headerTitle: {
     fontFamily: ServenticaTokens.fonts.SemiBold,
     fontSize: 18,
     color: '#0F172A',
@@ -244,25 +262,19 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 36,
   },
-  hiddenInput: {
-    position: 'absolute',
-    width: 1,
-    height: 1,
-    opacity: 0,
-  },
-  otpBoxesRow: {
+  boxesRow: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     gap: 10,
-    marginBottom: 32,
+    marginBottom: 24,
     width: '100%',
   },
   otpBox: {
     width: 48,
     height: 54,
     borderRadius: 14,
-    borderWidth: 1.2,
+    borderWidth: 1.5,
     borderColor: '#CBD5E1',
     backgroundColor: '#FFFFFF',
     justifyContent: 'center',
@@ -273,21 +285,23 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   otpBoxFocused: {
-    borderColor: '#EAB308',
-    shadowColor: '#EAB308',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 2,
+    borderColor: '#7C3AED',
+    backgroundColor: '#FFFFFF',
   },
   otpBoxError: {
     borderColor: '#EF4444',
     backgroundColor: '#FEF2F2',
   },
-  otpDigitText: {
+  otpDigit: {
     fontFamily: ServenticaTokens.fonts.Bold,
     fontSize: 20,
     color: '#0F172A',
+  },
+  hiddenInput: {
+    position: 'absolute',
+    width: 1,
+    height: 1,
+    opacity: 0,
   },
   errorText: {
     fontFamily: ServenticaTokens.fonts.Medium,
@@ -296,7 +310,32 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 16,
   },
-  resendSection: {
+  verifyButton: {
+    backgroundColor: '#7C3AED', // Premium Serventica Violet Purple
+    borderRadius: 14,
+    paddingVertical: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '100%',
+    marginBottom: 20,
+    shadowColor: '#7C3AED',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  verifyButtonDisabled: {
+    backgroundColor: '#CBD5E1',
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  verifyButtonText: {
+    fontFamily: ServenticaTokens.fonts.Bold,
+    fontSize: 16,
+    color: '#FFFFFF',
+    letterSpacing: 0.3,
+  },
+  resendRow: {
     alignItems: 'center',
     marginTop: 8,
   },
@@ -313,8 +352,5 @@ const styles = StyleSheet.create({
     fontFamily: ServenticaTokens.fonts.SemiBold,
     fontSize: 14,
     color: '#D97706',
-  },
-  loadingContainer: {
-    marginTop: 24,
   },
 });

@@ -1,12 +1,7 @@
+import { Session, User } from '@supabase/supabase-js';
 import { Linking } from 'react-native';
 import { supabase } from '../lib/supabase/client';
-import { Session, User, AuthChangeEvent } from '@supabase/supabase-js';
-import { ServenticaEnvironment } from '../../../../packages/config/src';
-import {
-  PhoneNormalizer,
-  AuthErrorMapper,
-  NormalizedAuthError,
-} from '../../../../packages/utils/src';
+import { AuthErrorMapper, NormalizedAuthError } from '../../../../packages/utils/src';
 
 export interface AuthActionResult<T = any> {
   success: boolean;
@@ -15,55 +10,39 @@ export interface AuthActionResult<T = any> {
 }
 
 /**
- * SERVENTICA — Production Authentication Service
- * Single Responsibility: Authoritative communication with Supabase Auth API.
- * Enforces mutex locks, strict E.164 normalization, error mapping, and no mock bypasses.
+ * SERVENTICA — Authentication Service
+ * Clean rebuild with Google OAuth, GitHub OAuth, and Twilio OTP.
  */
 export class ServenticaAuthService {
-  private isSendingOtp: boolean = false;
-  private isVerifyingOtp: boolean = false;
+  private linkingListenerSub: any = null;
+
+  async getSession(): Promise<Session | null> {
+    try {
+      const { data } = await supabase.auth.getSession();
+      return data?.session || null;
+    } catch {
+      return null;
+    }
+  }
 
   /**
-   * Request real SMS Phone OTP via Supabase Auth
-   * @param rawPhone User input phone number
+   * Request Phone OTP via Supabase Auth + Twilio
    */
   async requestPhoneOtp(rawPhone: string): Promise<AuthActionResult<{ phone: string }>> {
-    if (this.isSendingOtp) {
-      return {
-        success: false,
-        error: {
-          code: 'REQUEST_IN_PROGRESS',
-          userMessage: 'An OTP request is already in progress. Please wait.',
-          isRetryable: false,
-          category: 'RATE_LIMIT',
-        },
-      };
-    }
-
-    const validation = PhoneNormalizer.normalize(rawPhone);
-    if (!validation.isValid || !validation.normalized) {
-      return {
-        success: false,
-        error: {
-          code: 'INVALID_PHONE',
-          userMessage: validation.error || 'Please enter a valid 10-digit mobile number.',
-          isRetryable: true,
-          category: 'INVALID_INPUT',
-        },
-      };
-    }
-
     try {
-      this.isSendingOtp = true;
+      // Normalize to E.164 (+91XXXXXXXXXX)
+      const digits = rawPhone.replace(/\D/g, '');
+      const cleanDigits = digits.length > 10 ? digits.slice(-10) : digits;
+      const formattedPhone = `+91${cleanDigits}`;
 
-      const { error } = await supabase.auth.signInWithOtp({
-        phone: validation.normalized,
-        options: {
-          channel: 'sms',
-        },
+      console.log('[authService] Triggering live OTP for:', formattedPhone);
+
+      const { data, error } = await supabase.auth.signInWithOtp({
+        phone: formattedPhone,
       });
 
       if (error) {
+        console.error('[authService] signInWithOtp error:', error);
         return {
           success: false,
           error: AuthErrorMapper.map(error),
@@ -72,90 +51,46 @@ export class ServenticaAuthService {
 
       return {
         success: true,
-        data: { phone: validation.normalized },
+        data: { phone: formattedPhone },
       };
     } catch (err: any) {
+      console.error('[authService] requestPhoneOtp exception:', err);
       return {
         success: false,
         error: AuthErrorMapper.map(err),
       };
-    } finally {
-      this.isSendingOtp = false;
     }
   }
 
   /**
-   * Verify real SMS OTP code via Supabase Auth
-   * @param rawPhone Normalized or raw phone number
-   * @param token 6-digit OTP code received via SMS
+   * Verify 6-digit Phone OTP via Supabase Auth
    */
   async verifyPhoneOtp(
     rawPhone: string,
     token: string
   ): Promise<AuthActionResult<{ session: Session | null; user: User | null }>> {
-    if (this.isVerifyingOtp) {
-      return {
-        success: false,
-        error: {
-          code: 'VERIFICATION_IN_PROGRESS',
-          userMessage: 'Verification is currently in progress. Please wait.',
-          isRetryable: false,
-          category: 'RATE_LIMIT',
-        },
-      };
-    }
-
-    const validation = PhoneNormalizer.normalize(rawPhone);
-    if (!validation.isValid || !validation.normalized) {
-      return {
-        success: false,
-        error: {
-          code: 'INVALID_PHONE',
-          userMessage: validation.error || 'Invalid phone number format.',
-          isRetryable: true,
-          category: 'INVALID_INPUT',
-        },
-      };
-    }
-
-    const cleanToken = token.trim();
-    if (!/^\d{6}$/.test(cleanToken)) {
-      return {
-        success: false,
-        error: {
-          code: 'INVALID_TOKEN_FORMAT',
-          userMessage: 'Please enter the complete 6-digit verification code.',
-          isRetryable: true,
-          category: 'INVALID_INPUT',
-        },
-      };
-    }
-
     try {
-      this.isVerifyingOtp = true;
+      const digits = rawPhone.replace(/\D/g, '');
+      const cleanDigits = digits.length > 10 ? digits.slice(-10) : digits;
+      const formattedPhone = `+91${cleanDigits}`;
+      const cleanToken = token.trim();
 
-      const { data, error } = await supabase.auth.verifyOtp({
-        phone: validation.normalized,
+      console.log('[authService] Verifying OTP for:', formattedPhone, 'token:', cleanToken);
+
+      const res = await supabase.auth.verifyOtp({
+        phone: formattedPhone,
         token: cleanToken,
         type: 'sms',
       });
+      console.log('[authService] Raw verifyOtp response:', JSON.stringify(res));
+
+      const { data, error } = res;
 
       if (error) {
+        console.error('[authService] verifyOtp error:', error);
         return {
           success: false,
           error: AuthErrorMapper.map(error),
-        };
-      }
-
-      if (!data.session) {
-        return {
-          success: false,
-          error: {
-            code: 'SESSION_CREATION_FAILED',
-            userMessage: 'Authentication succeeded but session could not be established. Please try again.',
-            isRetryable: true,
-            category: 'SESSION',
-          },
         };
       }
 
@@ -167,65 +102,109 @@ export class ServenticaAuthService {
         },
       };
     } catch (err: any) {
+      console.error('[authService] verifyPhoneOtp exception:', err);
       return {
         success: false,
         error: AuthErrorMapper.map(err),
       };
-    } finally {
-      this.isVerifyingOtp = false;
     }
   }
 
   /**
-   * Sign in with Google OAuth via browser/system redirect flow
+   * Parse auth tokens from redirect URL
    */
-  async signInWithGoogle(): Promise<AuthActionResult<{ url?: string }>> {
+  private parseUrlTokens(url: string): { accessToken: string | null; refreshToken: string | null } {
     try {
+      const parsedUrl = new URL(url);
+      const hash = parsedUrl.hash.startsWith('#') ? parsedUrl.hash.substring(1) : parsedUrl.hash;
+      const hashParams = new URLSearchParams(hash);
+      const queryParams = parsedUrl.searchParams;
+
+      const accessToken = hashParams.get('access_token') || queryParams.get('access_token');
+      const refreshToken = hashParams.get('refresh_token') || queryParams.get('refresh_token');
+
+      return { accessToken, refreshToken };
+    } catch {
+      return { accessToken: null, refreshToken: null };
+    }
+  }
+
+  /**
+   * Generic OAuth Provider sign-in flow (Google, GitHub, etc.)
+   */
+  private async signInWithOAuthProvider(
+    provider: 'google' | 'github'
+  ): Promise<AuthActionResult<{ session: Session | null; user: User | null }>> {
+    try {
+      const redirectUri = 'serventica://auth/callback';
+
       const { data, error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
+        provider,
         options: {
-          redirectTo: ServenticaEnvironment.supabase.authCallbackScheme,
+          redirectTo: redirectUri,
           skipBrowserRedirect: true,
         },
       });
 
-      if (error) {
+      if (error || !data?.url) {
         return {
           success: false,
-          error: AuthErrorMapper.map(error),
+          error: AuthErrorMapper.map(error || `Failed to initiate ${provider} Sign In.`),
         };
       }
 
-      if (data?.url) {
-        try {
-          await Linking.openURL(data.url);
-          return {
-            success: true,
-            data: { url: data.url },
-          };
-        } catch {
-          return {
-            success: false,
-            error: {
-              code: 'BROWSER_LAUNCH_FAILED',
-              userMessage: 'Unable to open browser for Google authentication.',
-              isRetryable: true,
-              category: 'UNKNOWN',
-            },
-          };
-        }
-      }
+      // Set up deep link listener before opening the URL
+      const linkPromise = new Promise<{ session: Session | null; user: User | null }>((resolve, reject) => {
+        let timeout: any = null;
 
+        const handleUrl = async (event: { url: string }) => {
+          if (event.url && event.url.startsWith('serventica://')) {
+            if (this.linkingListenerSub) {
+              this.linkingListenerSub.remove();
+              this.linkingListenerSub = null;
+            }
+            if (timeout) clearTimeout(timeout);
+
+            const { accessToken, refreshToken } = this.parseUrlTokens(event.url);
+            if (accessToken && refreshToken) {
+              const { data: sessionData, error: sessionErr } = await supabase.auth.setSession({
+                access_token: accessToken,
+                refresh_token: refreshToken,
+              });
+
+              if (sessionErr) {
+                reject(sessionErr);
+              } else {
+                resolve({ session: sessionData.session, user: sessionData.user });
+              }
+            } else {
+              reject(new Error('No auth tokens found in callback.'));
+            }
+          }
+        };
+
+        this.linkingListenerSub = Linking.addEventListener('url', handleUrl);
+
+        // 2 minute timeout
+        timeout = setTimeout(() => {
+          if (this.linkingListenerSub) {
+            this.linkingListenerSub.remove();
+            this.linkingListenerSub = null;
+          }
+        }, 120000);
+      });
+
+      // Open OAuth in system browser
+      await Linking.openURL(data.url);
+
+      // Wait for callback
+      const result = await linkPromise;
       return {
-        success: false,
-        error: {
-          code: 'OAUTH_URL_MISSING',
-          userMessage: 'No OAuth URL returned by authentication provider.',
-          isRetryable: false,
-          category: 'PROVIDER',
-        },
+        success: true,
+        data: result,
       };
     } catch (err: any) {
+      console.error(`[authService] ${provider} sign in error:`, err);
       return {
         success: false,
         error: AuthErrorMapper.map(err),
@@ -234,56 +213,37 @@ export class ServenticaAuthService {
   }
 
   /**
-   * Retrieve active authenticated session from persistent storage
+   * Google OAuth sign-in flow
    */
-  async getSession(): Promise<Session | null> {
+  async signInWithGoogle(): Promise<AuthActionResult<{ session: Session | null; user: User | null }>> {
+    return this.signInWithOAuthProvider('google');
+  }
+
+  /**
+   * GitHub OAuth sign-in flow
+   */
+  async signInWithGithub(): Promise<AuthActionResult<{ session: Session | null; user: User | null }>> {
+    return this.signInWithOAuthProvider('github');
+  }
+
+  onAuthStateChange(
+    callback: (event: string, session: Session | null) => void
+  ): { data: { subscription: { unsubscribe: () => void } } } {
     try {
-      const { data } = await supabase.auth.getSession();
-      return data.session;
+      return supabase.auth.onAuthStateChange(callback as any);
     } catch {
-      return null;
+      return { data: { subscription: { unsubscribe: () => {} } } };
     }
   }
 
-  /**
-   * Retrieve current authenticated user
-   */
-  async getCurrentUser(): Promise<User | null> {
+  async signOut(): Promise<void> {
     try {
-      const { data } = await supabase.auth.getUser();
-      return data.user;
-    } catch {
-      return null;
+      await supabase.auth.signOut();
+    } catch (e) {
+      console.warn('[authService] signOut error:', e);
     }
-  }
-
-  /**
-   * Sign out and clear stored Supabase session
-   */
-  async signOut(): Promise<AuthActionResult<void>> {
-    try {
-      const { error } = await supabase.auth.signOut();
-      if (error) {
-        return {
-          success: false,
-          error: AuthErrorMapper.map(error),
-        };
-      }
-      return { success: true };
-    } catch (err: any) {
-      return {
-        success: false,
-        error: AuthErrorMapper.map(err),
-      };
-    }
-  }
-
-  /**
-   * Subscribe to auth state changes (SIGNED_IN, SIGNED_OUT, TOKEN_REFRESHED, etc.)
-   */
-  onAuthStateChange(callback: (event: AuthChangeEvent, session: Session | null) => void) {
-    return supabase.auth.onAuthStateChange(callback);
   }
 }
 
 export const authService = new ServenticaAuthService();
+export default authService;

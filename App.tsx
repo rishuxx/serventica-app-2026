@@ -23,15 +23,15 @@ import { MobileErrorBoundary } from './apps/customer/src/shared/components/Mobil
 import { WelcomeSplashScreen } from './apps/customer/src/screens/WelcomeSplashScreen';
 import { CustomerLoginScreen } from './apps/customer/src/screens/CustomerLoginScreen';
 import { CustomerOtpScreen } from './apps/customer/src/screens/CustomerOtpScreen';
-import { CustomerOnboardingNameScreen } from './apps/customer/src/screens/CustomerOnboardingNameScreen';
 import { HomeScreen } from './apps/customer/src/features/home/screens/HomeScreen';
 import { ServiceCardShowcaseScreen } from './apps/customer/src/features/showcase/ServiceCardShowcaseScreen';
 import { authService } from './apps/customer/src/services/auth.service';
+import { AuthErrorMapper } from './packages/utils/src';
 
-type UnauthScreen = 'SPLASH' | 'LOGIN' | 'OTP' | 'ONBOARDING_NAME';
+type UnauthScreen = 'SPLASH' | 'LOGIN' | 'OTP';
 
 function RootNavigator() {
-  const { authState, profile, sendOtp, verifyOtp, updateProfileNames } = useAuth();
+  const { authState, profile, sendOtp, verifyOtp } = useAuth();
   const [splashFinished, setSplashFinished] = useState(false);
   const [unauthScreen, setUnauthScreen] = useState<UnauthScreen>('LOGIN');
   const [phoneNumber, setPhoneNumber] = useState('');
@@ -57,19 +57,25 @@ function RootNavigator() {
 
   // 2. Request OTP via Supabase Auth (authoritative phone-only input)
   const handleGetOtp = async (phone: string) => {
+    console.log('[App] handleGetOtp called with phone:', phone);
     setActionLoading(true);
     setErrorMessage(null);
     setPhoneNumber(phone);
 
     try {
       const res = await sendOtp(phone);
+      console.log('[App] sendOtp response:', res);
       if (!res.success && res.error) {
+        console.warn('[App] sendOtp error:', res.error);
         setErrorMessage(res.error.userMessage);
       } else {
+        console.log('[App] sendOtp succeeded! Transitioning to OTP screen');
         setUnauthScreen('OTP');
       }
     } catch (e: any) {
-      setErrorMessage(e.message || 'Unable to request OTP. Please try again.');
+      console.error('[App] sendOtp exception:', e);
+      const mapped = AuthErrorMapper.map(e);
+      setErrorMessage(mapped.userMessage || 'Unable to request OTP. Please try again.');
     } finally {
       setActionLoading(false);
     }
@@ -77,35 +83,22 @@ function RootNavigator() {
 
   // 3. Verify OTP via Supabase Auth
   const handleVerifyOtp = async (otp: string) => {
+    console.log('[App] handleVerifyOtp called with phone:', phoneNumber, 'otp:', otp);
     setActionLoading(true);
     setErrorMessage(null);
 
     try {
       const res = await verifyOtp(phoneNumber, otp);
+      console.log('[App] verifyOtp response:', res);
       if (!res.success && res.error) {
+        console.warn('[App] verifyOtp failed:', res.error);
         setErrorMessage(res.error.userMessage);
+      } else {
+        console.log('[App] verifyOtp succeeded! User authenticated:', res.data?.user?.id);
       }
-      // On success, AuthContext sets authState to 'AUTHENTICATED'.
-      // If the authenticated user has no first_name yet (New User), the onboarding name screen will be presented.
     } catch (e: any) {
+      console.error('[App] verifyOtp exception:', e);
       setErrorMessage(e.message || 'Verification failed. Please try again.');
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  // 4. Save New User Profile Names
-  const handleSaveProfileNames = async (firstName: string, lastName: string) => {
-    setActionLoading(true);
-    setErrorMessage(null);
-
-    try {
-      const success = await updateProfileNames(firstName, lastName);
-      if (!success) {
-        setErrorMessage('Failed to save profile. Please try again.');
-      }
-    } catch (e: any) {
-      setErrorMessage(e.message || 'Failed to save profile.');
     } finally {
       setActionLoading(false);
     }
@@ -129,21 +122,43 @@ function RootNavigator() {
 
   // 5. Google Sign In
   const handleGoogleLogin = async () => {
+    console.log('[App] handleGoogleLogin triggered');
     setActionLoading(true);
     setErrorMessage(null);
     try {
       const res = await authService.signInWithGoogle();
+      console.log('[App] signInWithGoogle result:', res);
       if (!res.success && res.error) {
         setErrorMessage(res.error.userMessage);
       }
     } catch (e: any) {
+      console.error('[App] handleGoogleLogin error:', e);
       setErrorMessage('Unable to initiate Google Sign-In.');
     } finally {
       setActionLoading(false);
     }
   };
 
-  // 6. Explore as Guest mode
+  // 6. GitHub Sign In
+  const handleGithubLogin = async () => {
+    console.log('[App] handleGithubLogin triggered');
+    setActionLoading(true);
+    setErrorMessage(null);
+    try {
+      const res = await authService.signInWithGithub();
+      console.log('[App] signInWithGithub result:', res);
+      if (!res.success && res.error) {
+        setErrorMessage(res.error.userMessage);
+      }
+    } catch (e: any) {
+      console.error('[App] handleGithubLogin error:', e);
+      setErrorMessage('Unable to initiate GitHub Sign-In.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // 7. Explore as Guest mode
   const [isGuestMode, setIsGuestMode] = useState(false);
 
   const handleExploreGuest = () => {
@@ -156,20 +171,8 @@ function RootNavigator() {
     return <WelcomeSplashScreen />;
   }
 
-  // Authenticated state: If first_name is missing (New User), prompt onboarding name screen
+  // Authenticated state: Direct to Home Screen
   if (authState === 'AUTHENTICATED') {
-    const isNewUser = !profile?.first_name || profile.first_name.trim().length === 0;
-    if (isNewUser) {
-      return (
-        <CustomerOnboardingNameScreen
-          phoneNumber={phoneNumber}
-          onSaveProfile={handleSaveProfileNames}
-          isLoading={actionLoading}
-          errorMessage={errorMessage}
-        />
-      );
-    }
-
     return (
       <HomeScreen
         onOpenAccount={() => {}}
@@ -210,9 +213,11 @@ function RootNavigator() {
     <CustomerLoginScreen
       onGetOtp={handleGetOtp}
       onGoogleLogin={handleGoogleLogin}
+      onGithubLogin={handleGithubLogin}
       onExploreGuest={handleExploreGuest}
       isLoading={actionLoading}
       errorMessage={errorMessage}
+      onClearError={() => setErrorMessage(null)}
     />
   );
 }

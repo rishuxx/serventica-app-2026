@@ -4,6 +4,7 @@
   "expo": {
     "name": "SERVEntica",
     "slug": "serventica-app",
+    "scheme": "serventica",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./apps/customer/src/assets/images/logo.png",

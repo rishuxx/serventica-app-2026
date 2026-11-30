@@ -140,6 +140,7 @@ export const BookingsScreen: React.FC<BookingsScreenProps> = ({
     if (isInstant) {
       return 'Instant (~9-15 mins)';
     }
+    if (item.fulfillmentMode === 'INSTANT') return 'Express (~20 mins)';
     if (!time) return 'Scheduled Slot';
     // If ISO timestamp format
     if (time.includes('T') || (time.includes('-') && time.includes(':'))) {

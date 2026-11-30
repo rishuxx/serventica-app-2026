@@ -8,7 +8,7 @@ import {
   Dimensions,
 } from 'react-native';
 import { HomeBasicServiceItem } from '../../../types/home.types';
-import { AssetRegistry } from '../../../services/home.service';
+import { AssetRegistry, resolveCatalogImage } from '../../../services/home.service';
 import { ServenticaTokens } from '../../../../../../packages/design-system/src';
 
 import { AnimatedTouchable } from '../../../shared/components/AnimatedTouchable';
@@ -30,7 +30,7 @@ export const BasicsSection: React.FC<BasicsSectionProps> = React.memo(({
     <View style={styles.container}>
       <View style={styles.grid}>
         {basics.map((service) => {
-          const imageSource = AssetRegistry[service.image_url] || AssetRegistry.basic_ac_repair;
+          const imageSource = resolveCatalogImage(service.image_url) || AssetRegistry.basic_ac_repair;
           return (
             <AnimatedTouchable
               key={service.id}

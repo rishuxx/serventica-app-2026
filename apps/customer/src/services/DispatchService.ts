@@ -65,19 +65,29 @@ export class DispatchService {
     error?: string;
   }> {
     try {
-      const { data, error } = await supabase.rpc('place_instant_order_and_dispatch', {
+      if (params.pickupLatitude == null || params.pickupLongitude == null) {
+        return {
+          success: false,
+          error: 'MISSING_CUSTOMER_LOCATION: Accurate customer GPS coordinates are required for order dispatch.',
+        };
+      }
+
+      const payload = {
         p_customer_id: params.customerId && params.customerId !== 'guest_user' ? params.customerId : null,
         p_service_id_or_slug: params.serviceIdOrSlug || null,
         p_service_name: params.serviceName || null,
-        p_pickup_lat: params.pickupLatitude ?? 30.343866,
-        p_pickup_lng: params.pickupLongitude ?? 77.953231,
-        p_address_text: params.addressText || 'Customer Location, Dehradun',
+        p_pickup_lat: params.pickupLatitude,
+        p_pickup_lng: params.pickupLongitude,
+        p_address_text: params.addressText || 'Customer Service Location',
         p_total_amount: params.totalAmount || 499.0,
         p_payment_method: params.paymentMethod || 'ONLINE',
         p_booking_id: params.bookingId || null,
         p_booking_number: params.bookingNumber || null,
         p_verification_otp: params.verificationOtp || null,
-      });
+      };
+      console.log('[DispatchService.placeOrderAndDispatch] Invoking RPC place_instant_order_and_dispatch with:', payload);
+      const { data, error } = await supabase.rpc('place_instant_order_and_dispatch', payload);
+      console.log('[DispatchService.placeOrderAndDispatch] RPC result:', { data, error });
 
       if (error) {
         return { success: false, error: error.message };

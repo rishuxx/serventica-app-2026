@@ -9,7 +9,7 @@ import {
   FlatList,
 } from 'react-native';
 import { HomeBannerItem } from '../../../types/home.types';
-import { AssetRegistry } from '../../../services/home.service';
+import { AssetRegistry, resolveCatalogImage } from '../../../services/home.service';
 import { ServenticaTokens } from '../../../../../../packages/design-system/src';
 
 const { width } = Dimensions.get('window');
@@ -27,7 +27,7 @@ export const OriginalsSection: React.FC<OriginalsSectionProps> = React.memo(({
   const keyExtractor = useCallback((item: HomeBannerItem) => item.id, []);
 
   const renderItem = useCallback(({ item }: { item: HomeBannerItem }) => {
-    const imageSource = AssetRegistry[item.image_url] || AssetRegistry.banner_gardener;
+    const imageSource = resolveCatalogImage(item.image_url) || AssetRegistry.banner_gardener;
     return (
       <TouchableOpacity
         style={styles.card}

@@ -308,6 +308,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           setActiveFulfillmentScreen(null);
           setActiveAccountRoute('SANDBOX');
         }}
+        onRequireLogin={onOpenAccount}
       />
     );
   }
@@ -876,10 +877,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
       {/* 7. CART CHECKOUT & EXPRESS SCHEDULING DRAWER */}
       <CartDrawerModal
-        onProceedToBooking={(bookingData) => {
-          console.log('[Serventica Quick Booking Submitted]:', bookingData);
+        onProceedToBooking={(bookingId) => {
+          setSelectedBookingId(bookingId);
           setActiveTab('ORDERS');
-          setActiveAccountRoute('BOOKINGS');
+          setActiveAccountRoute('BOOKING_DETAIL');
         }}
         onSelectService={(service) => {
           setActiveServiceTarget({
@@ -888,6 +889,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             fromCategory: false,
           });
         }}
+        onRequireLogin={onOpenAccount}
       />
 
       {/* 8. PERSISTENT FLOATING QUICK-COMMERCE CART BAR (rendered with high elevation for touch priority) */}

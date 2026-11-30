@@ -5,42 +5,44 @@ import {
   LocationItem,
   CreateAddressInput,
 } from '../types/location.types';
+import { ensureUuid, isUuid } from '../lib/uuid.utils';
+
+export function normalizeAddressForComparison(text?: string | null): string {
+  if (!text) return '';
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .trim();
+}
+
+export function areAddressesDuplicate(
+  a: { latitude?: number | null; longitude?: number | null; formattedAddress?: string; addressLine1?: string },
+  b: { latitude?: number | null; longitude?: number | null; formattedAddress?: string; addressLine1?: string }
+): boolean {
+  if (
+    a.latitude != null &&
+    a.longitude != null &&
+    b.latitude != null &&
+    b.longitude != null
+  ) {
+    const latDiff = Math.abs(a.latitude - b.latitude);
+    const lonDiff = Math.abs(a.longitude - b.longitude);
+    if (latDiff < 0.0005 && lonDiff < 0.0005) {
+      return true;
+    }
+  }
+
+  const normA = normalizeAddressForComparison(a.formattedAddress || a.addressLine1);
+  const normB = normalizeAddressForComparison(b.formattedAddress || b.addressLine1);
+  if (normA && normB && (normA === normB || normA.includes(normB) || normB.includes(normA))) {
+    return true;
+  }
+
+  return false;
+}
 
 const STORAGE_ACTIVE_LOCATION_KEY = '@serventica_active_location_v1';
 const STORAGE_SAVED_ADDRESSES_KEY = '@serventica_saved_addresses_v1';
-
-const DEFAULT_SAMPLE_ADDRESSES: SavedAddressItem[] = [
-  {
-    id: 'addr_sample_home',
-    userId: 'default_user',
-    title: 'Home',
-    addressLine1: 'Q/21, Balaji Boys Hostel, Sudhowala',
-    addressLine2: 'Near BFIT',
-    city: 'Dehradun',
-    state: 'Uttarakhand',
-    pincode: '248015',
-    latitude: 30.3475,
-    longitude: 77.9547,
-    formattedAddress: 'Q/21, Balaji Boys Hostel, Sudhowala, Near BFIT, Dehradun, 248015',
-    shortAddress: 'Sudhowala, Dehradun',
-    isDefault: true,
-  },
-  {
-    id: 'addr_sample_work',
-    userId: 'default_user',
-    title: 'Work',
-    addressLine1: 'Q, Prem Nagar',
-    addressLine2: 'Chakrata Road',
-    city: 'Dehradun',
-    state: 'Uttarakhand',
-    pincode: '248007',
-    latitude: 30.3344,
-    longitude: 77.9621,
-    formattedAddress: 'Q, Prem Nagar, Chakrata Road, Dehradun, 248007',
-    shortAddress: 'Prem Nagar, Dehradun',
-    isDefault: false,
-  },
-];
 
 class AddressRepository {
   /**
@@ -83,28 +85,16 @@ class AddressRepository {
       const raw = await AsyncStorage.getItem(STORAGE_SAVED_ADDRESSES_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           localAddresses = parsed;
-        } else {
-          localAddresses = DEFAULT_SAMPLE_ADDRESSES;
-          await AsyncStorage.setItem(
-            STORAGE_SAVED_ADDRESSES_KEY,
-            JSON.stringify(DEFAULT_SAMPLE_ADDRESSES)
-          );
         }
-      } else {
-        localAddresses = DEFAULT_SAMPLE_ADDRESSES;
-        await AsyncStorage.setItem(
-          STORAGE_SAVED_ADDRESSES_KEY,
-          JSON.stringify(DEFAULT_SAMPLE_ADDRESSES)
-        );
       }
     } catch (err) {
       console.warn('Failed to read local address cache:', err);
-      localAddresses = DEFAULT_SAMPLE_ADDRESSES;
     }
 
     // 2. If authenticated user exists, sync from Supabase
+    let remoteAddresses: SavedAddressItem[] = [];
     if (userId) {
       try {
         const { data, error } = await supabase
@@ -115,7 +105,7 @@ class AddressRepository {
           .order('created_at', { ascending: false });
 
         if (!error && data && data.length > 0) {
-          const remoteAddresses: SavedAddressItem[] = data.map((row: any) => ({
+          remoteAddresses = data.map((row: any) => ({
             id: row.id,
             userId: row.user_id,
             title: row.title || 'Home',
@@ -136,27 +126,63 @@ class AddressRepository {
             createdAt: row.created_at,
             updatedAt: row.updated_at,
           }));
-
-          // Merge local and remote
-          const mergedMap = new Map<string, SavedAddressItem>();
-          remoteAddresses.forEach((a) => mergedMap.set(a.id, a));
-          localAddresses.forEach((a) => {
-            if (!mergedMap.has(a.id)) mergedMap.set(a.id, a);
-          });
-          const merged = Array.from(mergedMap.values());
-
-          await AsyncStorage.setItem(
-            STORAGE_SAVED_ADDRESSES_KEY,
-            JSON.stringify(merged)
-          );
-          return merged;
         }
       } catch (err) {
         console.warn('Supabase address sync failed, continuing with cache:', err);
       }
     }
 
-    return localAddresses;
+    // 3. Intelligent Deduplication and Consolidation
+    // Consolidate identical coordinates (~50m) and matching normalized address strings
+    const allCandidates = [...remoteAddresses, ...localAddresses];
+    const deduplicated: SavedAddressItem[] = [];
+    const duplicateIdsToDelete: string[] = [];
+
+    const STANDARD_LABELS = ['Home', 'Work', 'Other', 'Friend'];
+
+    for (const item of allCandidates) {
+      const existingIdx = deduplicated.findIndex((existing) => areAddressesDuplicate(existing, item));
+      if (existingIdx === -1) {
+        deduplicated.push(item);
+      } else {
+        const existing = deduplicated[existingIdx];
+        const isCurrentStandard = STANDARD_LABELS.includes(item.title);
+        const isExistingStandard = STANDARD_LABELS.includes(existing.title);
+
+        // Keep explicit user label over generic 'Service Location' or 'Service Address'
+        if (isCurrentStandard && !isExistingStandard) {
+          deduplicated[existingIdx] = { ...existing, ...item };
+          if (existing.id && isUuid(existing.id) && existing.id !== item.id) {
+            duplicateIdsToDelete.push(existing.id);
+          }
+        } else if (item.id && isUuid(item.id) && item.id !== existing.id) {
+          duplicateIdsToDelete.push(item.id);
+        }
+      }
+    }
+
+    // 4. Clean up duplicate records in Supabase in background
+    if (userId && duplicateIdsToDelete.length > 0) {
+      (async () => {
+        try {
+          await supabase
+            .from('addresses')
+            .delete()
+            .in('id', duplicateIdsToDelete);
+          console.log(`[AddressRepository] Cleaned up ${duplicateIdsToDelete.length} duplicate address rows from Supabase.`);
+        } catch (e) {
+          console.warn('[AddressRepository] Duplicate purge error:', e);
+        }
+      })();
+    }
+
+    // 5. Persist clean deduplicated list locally
+    await AsyncStorage.setItem(
+      STORAGE_SAVED_ADDRESSES_KEY,
+      JSON.stringify(deduplicated)
+    );
+
+    return deduplicated;
   }
 
   /**
@@ -166,7 +192,7 @@ class AddressRepository {
     userId: string | null,
     input: CreateAddressInput
   ): Promise<SavedAddressItem> {
-    const addressId = 'addr_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
+    const addressId = ensureUuid();
     const now = new Date().toISOString();
 
     const newAddress: SavedAddressItem = {

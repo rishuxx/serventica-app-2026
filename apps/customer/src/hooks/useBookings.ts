@@ -11,7 +11,15 @@ export function useBookings(filter: 'UPCOMING' | 'COMPLETED' | 'CANCELLED' = 'UP
   const [error, setError] = useState<string | null>(null);
 
   const loadBookings = useCallback(async (showLoading = true) => {
-    const effectiveUserId = user?.id || 'guest_user';
+    // If not authenticated, unauthenticated guests have no bookings
+    if (!user) {
+      setBookings([]);
+      setIsLoading(false);
+      setError(null);
+      return;
+    }
+
+    const effectiveUserId = user.id;
     console.log('[useBookings] loadBookings called for userId:', effectiveUserId, 'filter:', filter);
     if (showLoading) {
       setIsLoading(true);

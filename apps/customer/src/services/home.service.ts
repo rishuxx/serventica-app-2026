@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase/client';
+import type { ImageSourcePropType } from 'react-native';
 import {
   HomePayload,
   HomeBannerItem,
@@ -8,7 +9,7 @@ import {
 } from '../types/home.types';
 
 // Asset map resolving backend identifiers to local crisp assets or storage URLs
-export const AssetRegistry: Record<string, any> = {
+export const AssetRegistry: Record<string, number> = {
   // Hero Banners (Organized under assets/hero)
   hero_gardener: require('../assets/hero/hero-cleaning-gardener.png'),
   hero_cleaning: require('../assets/hero/hero-cleaning.webp'),
@@ -18,7 +19,7 @@ export const AssetRegistry: Record<string, any> = {
   hero_painting: require('../assets/hero/hero-painting.webp'),
   hero_plumbing: require('../assets/hero/hero-plumbing.webp'),
   hero_homedecors: require('../assets/hero/hero-home-decor.png'),
-  hero_services_general: require('../assets/hero/hero-services-general.jpg'),
+  hero_services_general: require('../assets/hero/hero-cleaning-gardener.png'),
   top_logo: require('../assets/images/TopLogo.png'),
 
   // Banners / Serventica Originals
@@ -42,6 +43,32 @@ export const AssetRegistry: Record<string, any> = {
   basic_plumbing: require('../assets/category/Basic7.png'),
   basic_washing_machine: require('../assets/category/Basic8.png'),
 };
+
+const catalogImageAliases: Record<string, string> = {
+  basic_plumb: 'basic_plumbing',
+  basic_laundry: 'basic_washing_machine',
+  basic_carpentry: 'category_repairs',
+  basic_fridge: 'basic_ac_repair',
+  basic_ro: 'basic_ro_filter',
+  basic_chimney: 'basic_cleaning',
+  basic_television: 'basic_tv_mount',
+  basic_decor: 'banner_decors',
+  basic_pest: 'category_services',
+  basic_wiring: 'basic_electric',
+};
+
+export function resolveCatalogImage(...keys: (string | null | undefined)[]): ImageSourcePropType | undefined {
+  for (const key of keys) {
+    if (!key) continue;
+    const assetKey = catalogImageAliases[key] || key;
+    if (Object.prototype.hasOwnProperty.call(AssetRegistry, assetKey)) return AssetRegistry[assetKey];
+    if (/^https?:\/\//i.test(key)) return { uri: key };
+  }
+}
+
+export function getServiceImageFallback(slug: string): number {
+  return slug.startsWith('ac-') ? AssetRegistry.basic_ac_repair : AssetRegistry.category_services;
+}
 
 // Production precomputed Hero asset with verified dominant color palette
 export const FALLBACK_HERO_ASSET: HomeHeroAsset = {
@@ -152,7 +179,7 @@ export class HomeService {
           .order('sort_order', { ascending: true }),
         supabase
           .from('services')
-          .select('id, name, slug, short_tagline, description, base_price, image_url, rating')
+          .select('id, name, slug, short_tagline, description, base_price, image_url, thumbnail_url, rating')
           .eq('is_active', true)
           .limit(8),
       ]);
@@ -171,7 +198,7 @@ export class HomeService {
 
       const basics: HomeBasicServiceItem[] =
         basicsRes.data && basicsRes.data.length > 0
-          ? (basicsRes.data as any)
+          ? basicsRes.data.map((service) => ({ ...service, image_url: service.thumbnail_url || service.image_url || '' }))
           : FALLBACK_BASICS;
 
       return { heroAsset, banners, categories, basics };
@@ -194,7 +221,7 @@ export class HomeService {
       // 1. Primary path: Query Supabase services table directly with category join
       const { data, error } = await supabase
         .from('services')
-        .select('id, name, slug, short_tagline, description, base_price, image_url, rating, category_id, categories(name)')
+        .select('id, name, slug, short_tagline, description, base_price, image_url, thumbnail_url, rating, category_id, categories(name)')
         .or(`name.ilike.%${cleanQ}%,description.ilike.%${cleanQ}%,short_tagline.ilike.%${cleanQ}%`)
         .eq('is_active', true)
         .limit(12);
@@ -207,7 +234,7 @@ export class HomeService {
           short_tagline: item.short_tagline,
           description: item.description,
           base_price: Number(item.base_price) || 199,
-          image_url: item.image_url || 'basic_ac_repair',
+          image_url: item.thumbnail_url || item.image_url || '',
           rating: Number(item.rating) || 4.8,
           category_id: item.category_id,
           category_name: item.categories?.name || undefined,

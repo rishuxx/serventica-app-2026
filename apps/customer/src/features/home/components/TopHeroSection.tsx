@@ -21,7 +21,7 @@ import {
   Zap,
 } from 'lucide-react-native';
 import { ServenticaTokens } from '../../../../../../packages/design-system/src';
-import { AssetRegistry } from '../../../services/home.service';
+import { AssetRegistry, resolveCatalogImage } from '../../../services/home.service';
 import { HomeBannerItem } from '../../../types/home.types';
 
 import { CategoryItem } from '../../../types/category.types';
@@ -157,13 +157,14 @@ export const TopHeroSection: React.FC<TopHeroSectionProps> = ({
       ? 'hero_background'
       : null;
 
-  const heroImageKey = categorySpecificKey || activeHero?.imageUrl || fallbackHero?.imageUrl || heroAsset?.image_url;
   const heroImageSource =
-    heroImageKey && AssetRegistry[heroImageKey]
-      ? AssetRegistry[heroImageKey]
-      : fallbackHero?.imageUrl && AssetRegistry[fallbackHero.imageUrl]
-      ? AssetRegistry[fallbackHero.imageUrl]
-      : AssetRegistry.hero_background;
+    resolveCatalogImage(
+      categorySpecificKey,
+      activeHero?.imageUrl,
+      fallbackHero?.imageUrl,
+      heroAsset?.mobile_image_url,
+      heroAsset?.image_url,
+    ) || AssetRegistry.hero_background;
 
   // Animate content smoothly whenever category context updates
   useEffect(() => {

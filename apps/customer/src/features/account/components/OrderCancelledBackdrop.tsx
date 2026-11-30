@@ -15,7 +15,7 @@ import Svg, {
   Stop,
   Rect,
 } from 'react-native-svg';
-import { XCircle, ShieldAlert } from 'lucide-react-native';
+import { XCircle, ShieldAlert, Users, AlertTriangle } from 'lucide-react-native';
 import { Fonts } from '../../../../../../packages/design-system/src';
 import { ServenticaBrandLogo } from './ServenticaBrandLogo';
 import { SNAP_EXPANDED, SNAP_MID, SNAP_MINIMIZED } from './ExpandableOrderBottomSheet';
@@ -26,6 +26,71 @@ interface OrderCancelledBackdropProps {
   height: number;
   reason?: string;
   panY?: Animated.Value;
+}
+
+/**
+ * Format raw machine / backend cancellation codes into clear, polite customer-facing messages
+ */
+export function formatCancellationDetails(rawReason?: string): {
+  isNoPartner: boolean;
+  title: string;
+  subtitle: string;
+  badgeLabel: string;
+} {
+  const norm = (rawReason || '').trim().toUpperCase();
+
+  if (
+    norm.includes('NO_PARTNER') ||
+    norm.includes('EXHAUSTED') ||
+    norm.includes('BUSY') ||
+    norm.includes('NO SPECIALIST')
+  ) {
+    return {
+      isNoPartner: true,
+      title: 'No Partner Available Right Now',
+      subtitle: 'All service specialists are currently busy or offline in your area.',
+      badgeLabel: 'All Specialists Busy',
+    };
+  }
+
+  if (norm.includes('CUSTOMER') || norm.includes('MISTAKE') || norm.includes('PLANS')) {
+    return {
+      isNoPartner: false,
+      title: 'Order Cancelled',
+      subtitle: rawReason || 'Cancelled upon customer request',
+      badgeLabel: 'Cancelled by You',
+    };
+  }
+
+  if (norm.includes('INVALID') || norm.includes('ADDRESS')) {
+    return {
+      isNoPartner: false,
+      title: 'Order Cancelled',
+      subtitle: 'Unable to proceed due to address or service availability issue.',
+      badgeLabel: 'Invalid Order Details',
+    };
+  }
+
+  if (norm.includes('TIMEOUT') || norm.includes('EXPIRED')) {
+    return {
+      isNoPartner: true,
+      title: 'Request Timed Out',
+      subtitle: 'No specialist could accept in time. You can search again anytime.',
+      badgeLabel: 'Dispatch Timed Out',
+    };
+  }
+
+  // Generic fallback: if raw reason contains underscores (like TECHNICAL_ERROR), format nicely
+  const friendlyText = rawReason
+    ? rawReason.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
+    : 'Cancelled upon customer request';
+
+  return {
+    isNoPartner: false,
+    title: 'Order Cancelled',
+    subtitle: friendlyText,
+    badgeLabel: friendlyText,
+  };
 }
 
 export const OrderCancelledBackdrop: React.FC<OrderCancelledBackdropProps> = ({
@@ -71,36 +136,34 @@ export const OrderCancelledBackdrop: React.FC<OrderCancelledBackdropProps> = ({
     ]).start();
   }, [scaleAnim, opacityAnim]);
 
+  const { isNoPartner, title, subtitle, badgeLabel } = formatCancellationDetails(reason);
+
   return (
-    <View style={[styles.container, { height }]}>
-      {/* RICH MULTI-STOP RADIAL & LINEAR RED GRADIENT BLEND (FERALUI) */}
+    <View style={[styles.container, { height, backgroundColor: isNoPartner ? '#D97706' : '#B7282E' }]}>
+      {/* RICH MULTI-STOP RADIAL & LINEAR GRADIENT BLEND (FERALUI) */}
       <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
         <Defs>
-          {/* Multi-stop 135-deg linear blend from #EB6101 to #D7003A */}
-          <SvgLinearGradient id="cancelledLinearGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <Stop offset="6.6%" stopColor="#EB6101" stopOpacity="1" />
-            <Stop offset="8.9%" stopColor="#EB6006" stopOpacity="1" />
-            <Stop offset="11.2%" stopColor="#EA5F11" stopOpacity="1" />
-            <Stop offset="13.5%" stopColor="#E85D1B" stopOpacity="1" />
-            <Stop offset="15.8%" stopColor="#E75B23" stopOpacity="1" />
-            <Stop offset="18.1%" stopColor="#E55929" stopOpacity="1" />
-            <Stop offset="20.4%" stopColor="#E4582D" stopOpacity="1" />
-            <Stop offset="22.7%" stopColor="#E4572E" stopOpacity="1" />
-            <Stop offset="28.5%" stopColor="#E1552E" stopOpacity="1" />
-            <Stop offset="34.4%" stopColor="#DB4E2F" stopOpacity="1" />
-            <Stop offset="40.2%" stopColor="#D2462F" stopOpacity="1" />
-            <Stop offset="46.0%" stopColor="#C93C2F" stopOpacity="1" />
-            <Stop offset="51.9%" stopColor="#C0322E" stopOpacity="1" />
-            <Stop offset="57.7%" stopColor="#B92B2E" stopOpacity="1" />
-            <Stop offset="63.6%" stopColor="#B7282E" stopOpacity="1" />
-            <Stop offset="68.4%" stopColor="#B9272F" stopOpacity="1" />
-            <Stop offset="73.3%" stopColor="#BD2430" stopOpacity="1" />
-            <Stop offset="78.1%" stopColor="#C41F33" stopOpacity="1" />
-            <Stop offset="83.0%" stopColor="#CA1835" stopOpacity="1" />
-            <Stop offset="87.8%" stopColor="#D10F38" stopOpacity="1" />
-            <Stop offset="92.7%" stopColor="#D50539" stopOpacity="1" />
-            <Stop offset="97.5%" stopColor="#D7003A" stopOpacity="1" />
-          </SvgLinearGradient>
+          {isNoPartner ? (
+            /* Warm Amber / Golden Gradient when No Partner is Available */
+            <SvgLinearGradient id="cancelledLinearGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <Stop offset="5%" stopColor="#F59E0B" stopOpacity="1" />
+              <Stop offset="25%" stopColor="#EA8C00" stopOpacity="1" />
+              <Stop offset="50%" stopColor="#D97706" stopOpacity="1" />
+              <Stop offset="75%" stopColor="#B45309" stopOpacity="1" />
+              <Stop offset="100%" stopColor="#92400E" stopOpacity="1" />
+            </SvgLinearGradient>
+          ) : (
+            /* Red Gradient for Explicit Customer / System Cancellations */
+            <SvgLinearGradient id="cancelledLinearGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <Stop offset="6.6%" stopColor="#EB6101" stopOpacity="1" />
+              <Stop offset="15.8%" stopColor="#E75B23" stopOpacity="1" />
+              <Stop offset="28.5%" stopColor="#E1552E" stopOpacity="1" />
+              <Stop offset="46.0%" stopColor="#C93C2F" stopOpacity="1" />
+              <Stop offset="63.6%" stopColor="#B7282E" stopOpacity="1" />
+              <Stop offset="83.0%" stopColor="#CA1835" stopOpacity="1" />
+              <Stop offset="97.5%" stopColor="#D7003A" stopOpacity="1" />
+            </SvgLinearGradient>
+          )}
 
           {/* Radial specular highlight at top left (12% 8%) */}
           <SvgRadialGradient
@@ -141,20 +204,33 @@ export const OrderCancelledBackdrop: React.FC<OrderCancelledBackdropProps> = ({
         {/* Soft Glass Icon Badge */}
         <View style={styles.iconBadge}>
           <View style={styles.iconInnerCircle}>
-            <XCircle size={36} color="#FFFFFF" strokeWidth={2.2} />
+            {isNoPartner ? (
+              <Users size={34} color="#FFFFFF" strokeWidth={2.2} />
+            ) : (
+              <XCircle size={36} color="#FFFFFF" strokeWidth={2.2} />
+            )}
           </View>
         </View>
 
         {/* L-Sized Heading in pure Lexend-Bold */}
-        <Text style={styles.cancelledTitle}>Order Cancelled</Text>
+        <Text style={styles.cancelledTitle}>{title}</Text>
 
         {/* Reason pill mentioning the cancellation reason */}
         <View style={styles.reasonPill}>
-          <ShieldAlert size={14} color="#FFE4E6" strokeWidth={2.2} />
+          {isNoPartner ? (
+            <AlertTriangle size={14} color="#FEF3C7" strokeWidth={2.2} />
+          ) : (
+            <ShieldAlert size={14} color="#FFE4E6" strokeWidth={2.2} />
+          )}
           <Text style={styles.reasonText} numberOfLines={2}>
-            {reason}
+            {badgeLabel}
           </Text>
         </View>
+
+        {/* Subtitle helper description */}
+        <Text style={styles.subtitleText} numberOfLines={2}>
+          {subtitle}
+        </Text>
       </Animated.View>
     </View>
   );
@@ -236,6 +312,16 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     letterSpacing: -0.1,
     textAlign: 'center',
+  },
+  subtitleText: {
+    fontSize: 13,
+    fontFamily: Fonts.Medium,
+    color: 'rgba(255, 255, 255, 0.92)',
+    letterSpacing: -0.1,
+    textAlign: 'center',
+    marginTop: 10,
+    maxWidth: SCREEN_WIDTH - 64,
+    lineHeight: 18,
   },
 });
 

@@ -8,10 +8,10 @@ import {
   ActivityIndicator,
   DimensionValue,
 } from 'react-native';
-import { Star, Clock, CheckCircle2, Plus, Minus, Heart } from 'lucide-react-native';
+import { Star, Clock, Plus, Minus, Heart } from 'lucide-react-native';
 import { ServiceDetailItem } from '../../../types/category.types';
 import { ServiceItem } from '../../../../../../packages/types/src';
-import { AssetRegistry } from '../../../services/home.service';
+import { getServiceImageFallback, resolveCatalogImage } from '../../../services/home.service';
 import { useCart } from '../../../features/cart/context/CartContext';
 import { ServenticaTokens } from '../../../../../../packages/design-system/src';
 
@@ -38,13 +38,9 @@ export const ServiceCard: React.FC<ServiceCardProps> = React.memo(({
   const quantity = getItemQuantity(service.id);
 
   // Check if thumbnail_url or image_url is a registry asset or remote URL
-  const imgKey = (service as any).thumbnail_url || service.image_url || '';
-  const isRegistryAsset = Boolean(imgKey && AssetRegistry[imgKey]);
-  const imageSource = isRegistryAsset
-    ? AssetRegistry[imgKey]
-    : imgKey.startsWith('http')
-    ? { uri: imgKey }
-    : null;
+  const fallbackImage = getServiceImageFallback(service.slug);
+  const imageSource = (!imageError && resolveCatalogImage(service.thumbnail_url, service.image_url, service.hero_image_url)) || fallbackImage;
+  const isRegistryAsset = typeof imageSource === 'number';
 
   // Real data only: rating, price, duration
   const hasRealRating = typeof service.rating === 'number' && service.rating > 0;
@@ -65,32 +61,24 @@ export const ServiceCard: React.FC<ServiceCardProps> = React.memo(({
     >
       {/* 1. TOP IMAGE MEDIA CONTAINER */}
       <View style={styles.imageContainer}>
-        {imageSource && !imageError ? (
-          <>
-            <Image
-              source={imageSource}
-              style={styles.serviceImage}
-              resizeMode="cover"
-              onLoadStart={() => {
-                if (!isRegistryAsset) setImageLoading(true);
-              }}
-              onLoadEnd={() => setImageLoading(false)}
-              onError={() => {
-                setImageLoading(false);
-                setImageError(true);
-              }}
-            />
-            {!isRegistryAsset && imageLoading ? (
-              <View style={styles.imageLoadingOverlay}>
-                <ActivityIndicator size="small" color="#1E242B" />
-              </View>
-            ) : null}
-          </>
-        ) : (
-          <View style={styles.imageFallbackBox}>
-            <CheckCircle2 size={24} color="#94A3B8" strokeWidth={1.5} />
+        <Image
+          source={imageSource}
+          style={styles.serviceImage}
+          resizeMode="cover"
+          onLoadStart={() => {
+            if (!isRegistryAsset) setImageLoading(true);
+          }}
+          onLoadEnd={() => setImageLoading(false)}
+          onError={() => {
+            setImageLoading(false);
+            if (imageSource !== fallbackImage) setImageError(true);
+          }}
+        />
+        {!isRegistryAsset && imageLoading ? (
+          <View style={styles.imageLoadingOverlay}>
+            <ActivityIndicator size="small" color="#1E242B" />
           </View>
-        )}
+        ) : null}
 
         {/* Top-Right Heart Wishlist Button */}
         {onToggleSave ? (
@@ -230,10 +218,6 @@ const styles = StyleSheet.create({
   imageLoadingOverlay: {
     ...StyleSheet.absoluteFill,
     backgroundColor: '#F8FAFC',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  imageFallbackBox: {
     justifyContent: 'center',
     alignItems: 'center',
   },

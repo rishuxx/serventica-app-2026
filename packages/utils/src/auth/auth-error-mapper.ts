@@ -114,12 +114,27 @@ export class AuthErrorMapper {
         };
       }
 
-      // 6. SMS Provider Missing / Unconfigured on Supabase backend
+      // 6. SMS Provider Missing, Unconfigured or Twilio Trial restriction
+      if (
+        rawMessage.includes('unverified') ||
+        rawMessage.includes('trial account') ||
+        rawMessage.includes('21608')
+      ) {
+        return {
+          code: 'TWILIO_TRIAL_UNVERIFIED_NUMBER',
+          userMessage: 'This phone number is not registered in Twilio Trial. Please verify it in your Twilio console or upgrade account.',
+          technicalMessage: String(error.message || error),
+          isRetryable: false,
+          category: 'PROVIDER',
+        };
+      }
+
       if (
         rawMessage.includes('sms provider') ||
         rawMessage.includes('provider is not enabled') ||
         rawMessage.includes('phone provider is not enabled') ||
         rawMessage.includes('error sending sms') ||
+        rawMessage.includes('sms_send_failed') ||
         rawMessage.includes('twilio') ||
         rawMessage.includes('messagebird') ||
         rawMessage.includes('phone_provider_disabled')
@@ -156,6 +171,9 @@ export class AuthErrorMapper {
         rawMessage.includes('cannot read property') ||
         rawMessage.includes('syntaxerror') ||
         rawMessage.includes('typeerror') ||
+        rawMessage.includes('json parse') ||
+        rawMessage.includes('unexpected end of input') ||
+        rawMessage.includes('unexpected token') ||
         rawMessage.includes('<html') ||
         rawMessage.includes('<!doctype');
 

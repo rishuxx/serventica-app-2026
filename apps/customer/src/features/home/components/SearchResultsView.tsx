@@ -15,7 +15,7 @@ import {
   Sparkles,
 } from 'lucide-react-native';
 import { HomeBasicServiceItem } from '../../../types/home.types';
-import { AssetRegistry } from '../../../services/home.service';
+import { AssetRegistry, resolveCatalogImage } from '../../../services/home.service';
 import { ServenticaTokens } from '../../../../../../packages/design-system/src';
 
 interface SearchResultsViewProps {
@@ -120,7 +120,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.listContent}
         renderItem={({ item }) => {
-          const imageSource = AssetRegistry[item.image_url] || AssetRegistry.basic_ac_repair;
+          const imageSource = resolveCatalogImage(item.image_url) || AssetRegistry.basic_ac_repair;
           return (
             <TouchableOpacity
               style={styles.resultItem}

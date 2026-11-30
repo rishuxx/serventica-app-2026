@@ -28,7 +28,7 @@ import {
 import { useServiceDetails } from '../../../hooks/useServiceDetails';
 import { useLocation } from '../../../context/LocationContext';
 import { useCart } from '../../../features/cart/context/CartContext';
-import { AssetRegistry } from '../../../services/home.service';
+import { getServiceImageFallback, resolveCatalogImage } from '../../../services/home.service';
 import { ShimmerPlaceholder } from '../../../shared/components/ShimmerPlaceholder';
 import { ServenticaTokens } from '../../../../../../packages/design-system/src';
 
@@ -163,13 +163,11 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({
   const { service, category, variants, inclusions, exclusions, faqs, ratingSummary } = details;
 
   // Resolve Service Image
-  const imgKey = service.thumbnail_url || service.hero_image_url || service.image_url || '';
-  const isRegistryAsset = Boolean(imgKey && AssetRegistry[imgKey]);
-  const imageSource = isRegistryAsset
-    ? AssetRegistry[imgKey]
-    : imgKey.startsWith('http')
-    ? { uri: imgKey }
-    : null;
+  const imageSource = resolveCatalogImage(
+    service.thumbnail_url,
+    service.hero_image_url,
+    service.image_url,
+  ) || getServiceImageFallback(service.slug);
 
   const hasRealRating = ratingSummary.averageRating > 0;
   const hasRealPrice = calculatedPrice > 0;
@@ -216,17 +214,7 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({
       >
         {/* HERO IMAGE CONTAINER */}
         <View style={styles.heroImageContainer}>
-          {imageSource ? (
-            <Image
-              source={imageSource}
-              style={styles.heroImage}
-              resizeMode="contain"
-            />
-          ) : (
-            <View style={styles.heroPlaceholder}>
-              <CheckCircle2 size={44} color="#94A3B8" strokeWidth={1.5} />
-            </View>
-          )}
+          <Image source={imageSource} style={styles.heroImage} resizeMode="contain" />
         </View>
 
         {/* SERVICE MAIN TITLE & SUMMARY */}
@@ -542,10 +530,6 @@ const styles = StyleSheet.create({
   heroImage: {
     width: '80%',
     height: 190,
-  },
-  heroPlaceholder: {
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   mainInfoBlock: {
     padding: 16,

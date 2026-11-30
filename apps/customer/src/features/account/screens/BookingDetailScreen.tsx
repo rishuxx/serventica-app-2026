@@ -42,6 +42,7 @@ import {
   Radio,
   Search,
   User,
+  Users,
   ClipboardList,
   AlertCircle,
   X,
@@ -61,7 +62,7 @@ import { InstantDoorstepOtpCard } from '../../instant/components/InstantDoorstep
 import { LiveTrackingMap } from '../components/LiveTrackingMap';
 import { RadarSearchingBackdrop } from '../components/RadarSearchingBackdrop';
 import { ServiceCompletedBackdrop } from '../components/ServiceCompletedBackdrop';
-import { OrderCancelledBackdrop } from '../components/OrderCancelledBackdrop';
+import { OrderCancelledBackdrop, formatCancellationDetails } from '../components/OrderCancelledBackdrop';
 import { ExpandableOrderBottomSheet, SNAP_COLLAPSED } from '../components/ExpandableOrderBottomSheet';
 import { liveTrackingService } from '../../../services/LiveTrackingService';
 import { useTrackingStore } from '../../../hooks/useTrackingStore';
@@ -101,6 +102,7 @@ export const BookingDetailScreen: React.FC<BookingDetailScreenProps> = ({
   const [userRating, setUserRating] = useState<number>(0);
   const [ratingSubmitted, setRatingSubmitted] = useState<boolean>(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isRetryingSearch, setIsRetryingSearch] = useState(false);
   const pulseAnim = useRef(new Animated.Value(0.35)).current;
   const sheetPanY = useRef(new Animated.Value(SNAP_COLLAPSED)).current;
 
@@ -457,6 +459,8 @@ export const BookingDetailScreen: React.FC<BookingDetailScreenProps> = ({
       ? 'pack-move'
       : 'helping-hand');
 
+  const isExpressBooking = booking.fulfillmentMode === 'INSTANT' && !isInstantSlug;
+
   const displayServiceName = isInstantService
     ? (instantSlug === 'road-help'
         ? 'Road Help'
@@ -504,6 +508,66 @@ export const BookingDetailScreen: React.FC<BookingDetailScreenProps> = ({
     setRatingSubmitted(true);
     Alert.alert('Thank you!', 'Your feedback helps improve Serventica service quality.');
   };
+
+  const handleSearchAgain = async () => {
+    if (isRetryingSearch) return;
+    setIsRetryingSearch(true);
+
+    try {
+      const effectiveServiceId = booking.serviceId || booking.items?.[0]?.serviceId;
+      const effectiveServiceName = booking.serviceName || booking.items?.[0]?.serviceName || 'Home Service';
+      const pickupLat = booking.address?.latitude || 30.343866;
+      const pickupLng = booking.address?.longitude || 77.953231;
+      const addressText = booking.address?.formattedAddress || booking.address?.addressLine1 || 'Dehradun, India';
+
+      const dispRes = await DispatchService.placeOrderAndDispatch({
+        bookingId: booking.id,
+        bookingNumber: booking.bookingNumber,
+        customerId: booking.customerId,
+        serviceIdOrSlug: effectiveServiceId,
+        serviceName: effectiveServiceName,
+        pickupLatitude: pickupLat,
+        pickupLongitude: pickupLng,
+        addressText: addressText,
+        totalAmount: booking.payment?.total || finalPayable || 249,
+        paymentMethod: booking.payment?.paymentMethod || 'ONLINE',
+      });
+
+      if (dispRes.success) {
+        Alert.alert(
+          'Searching Again',
+          'We have restarted the partner search in your area. Please stay on this screen while specialists are notified.'
+        );
+      } else {
+        // If placing dispatch returned no immediate partner, try onBookAgain or inform user
+        Alert.alert(
+          'Specialists Currently Unavailable',
+          'All specialists are still busy or offline in your area right now. Would you like to book or schedule for another time?',
+          [
+            { text: 'Wait & Try Later', style: 'cancel' },
+            {
+              text: 'Re-order Service',
+              onPress: () => {
+                if (onBookAgain && effectiveServiceId) {
+                  onBookAgain(effectiveServiceId);
+                }
+              },
+            },
+          ]
+        );
+      }
+    } catch (err: any) {
+      console.warn('[BookingDetailScreen] Retry search error:', err);
+      Alert.alert(
+        'Search Again',
+        'Could not restart partner search right now. Please try booking again in a few moments.'
+      );
+    } finally {
+      setIsRetryingSearch(false);
+    }
+  };
+
+  const cancelDetails = isCancelled ? formatCancellationDetails(booking.cancellationReason) : null;
 
   return (
     <View style={styles.container}>
@@ -644,7 +708,7 @@ export const BookingDetailScreen: React.FC<BookingDetailScreenProps> = ({
                   <Text style={styles.inlineDot}>•</Text>
                   <Clock size={12} color="#7C3AED" strokeWidth={2} />
                   <Text style={styles.inlineMetaTextHighlight}>
-                    {isInstantService ? 'Instant (~9-15 mins)' : 'Scheduled'}
+                    {isExpressBooking ? 'Express (~20 mins)' : isInstantService ? 'Instant (~9-15 mins)' : 'Scheduled'}
                   </Text>
                 </View>
               </View>
@@ -692,15 +756,41 @@ export const BookingDetailScreen: React.FC<BookingDetailScreenProps> = ({
 
         {/* 2. CANCELLED STATUS NOTICE BANNER (ZEPTO / BLINKIT STYLE) */}
         {isCancelled ? (
-          <View style={styles.cancelledAlertCard}>
+          <View
+            style={[
+              styles.cancelledAlertCard,
+              cancelDetails?.isNoPartner && styles.cancelledAlertCardAmber,
+            ]}
+          >
             <View style={styles.cancelledAlertHeader}>
-              <View style={styles.cancelledAlertIconWrapper}>
-                <AlertCircle size={20} color="#DC2626" strokeWidth={2.4} />
+              <View
+                style={[
+                  styles.cancelledAlertIconWrapper,
+                  cancelDetails?.isNoPartner && styles.cancelledAlertIconWrapperAmber,
+                ]}
+              >
+                {cancelDetails?.isNoPartner ? (
+                  <Users size={20} color="#D97706" strokeWidth={2.4} />
+                ) : (
+                  <AlertCircle size={20} color="#DC2626" strokeWidth={2.4} />
+                )}
               </View>
               <View style={styles.cancelledAlertTextCol}>
-                <Text style={styles.cancelledAlertTitle}>Booking Cancelled</Text>
-                <Text style={styles.cancelledAlertSubtext}>
-                  {booking.cancellationReason || 'Cancelled upon customer request'}
+                <Text
+                  style={[
+                    styles.cancelledAlertTitle,
+                    cancelDetails?.isNoPartner && styles.cancelledAlertTitleAmber,
+                  ]}
+                >
+                  {cancelDetails?.title || 'Booking Cancelled'}
+                </Text>
+                <Text
+                  style={[
+                    styles.cancelledAlertSubtext,
+                    cancelDetails?.isNoPartner && styles.cancelledAlertSubtextAmber,
+                  ]}
+                >
+                  {cancelDetails?.subtitle || booking.cancellationReason || 'Cancelled upon customer request'}
                 </Text>
               </View>
             </View>
@@ -1030,14 +1120,48 @@ export const BookingDetailScreen: React.FC<BookingDetailScreenProps> = ({
 
         {/* 7. ACTION BUTTONS */}
         <View style={styles.actionContainer}>
+          {/* SEARCH AGAIN FOR PARTNER BUTTON (WHEN CANCELLED DUE TO NO PARTNER FOUND) */}
+          {isCancelled && cancelDetails?.isNoPartner && (
+            <TouchableOpacity
+              style={styles.searchAgainBtn}
+              onPress={handleSearchAgain}
+              disabled={isRetryingSearch}
+              activeOpacity={0.88}
+            >
+              {isRetryingSearch ? (
+                <ActivityIndicator size="small" color="#FFFFFF" style={{ marginRight: 8 }} />
+              ) : (
+                <Search size={17} color="#FFFFFF" strokeWidth={2.4} style={{ marginRight: 8 }} />
+              )}
+              <Text style={styles.searchAgainBtnText}>
+                {isRetryingSearch ? 'Searching Nearby Partners...' : 'Search Again for Partner'}
+              </Text>
+            </TouchableOpacity>
+          )}
+
           {onBookAgain ? (
             <TouchableOpacity
-              style={styles.repeatServiceBtn}
+              style={[
+                styles.repeatServiceBtn,
+                isCancelled && cancelDetails?.isNoPartner && styles.repeatServiceBtnSecondary,
+              ]}
               onPress={() => onBookAgain(booking.serviceId)}
               activeOpacity={0.88}
             >
-              <RotateCcw size={16} color="#FFFFFF" strokeWidth={2.4} style={{ marginRight: 8 }} />
-              <Text style={styles.repeatServiceBtnText}>Book This Service Again</Text>
+              <RotateCcw
+                size={16}
+                color={isCancelled && cancelDetails?.isNoPartner ? '#7C3AED' : '#FFFFFF'}
+                strokeWidth={2.4}
+                style={{ marginRight: 8 }}
+              />
+              <Text
+                style={[
+                  styles.repeatServiceBtnText,
+                  isCancelled && cancelDetails?.isNoPartner && styles.repeatServiceBtnTextSecondary,
+                ]}
+              >
+                {isCancelled && cancelDetails?.isNoPartner ? 'Re-order or Schedule for Later' : 'Book This Service Again'}
+              </Text>
             </TouchableOpacity>
           ) : null}
 
@@ -2009,10 +2133,39 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 3,
   },
+  repeatServiceBtnSecondary: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#7C3AED',
+    shadowOpacity: 0.05,
+    elevation: 1,
+  },
   repeatServiceBtnText: {
     fontSize: 14,
     fontFamily: Fonts.Bold,
     color: '#FFFFFF',
+  },
+  repeatServiceBtnTextSecondary: {
+    color: '#7C3AED',
+  },
+  searchAgainBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#D97706',
+    height: 50,
+    borderRadius: 14,
+    shadowColor: '#D97706',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 4,
+  },
+  searchAgainBtnText: {
+    fontSize: 14.5,
+    fontFamily: Fonts.Bold,
+    color: '#FFFFFF',
+    letterSpacing: -0.2,
   },
   solidCancelledBadge: {
     backgroundColor: '#DC2626',
@@ -2024,6 +2177,10 @@ const styles = StyleSheet.create({
     borderColor: '#FECDD3',
     padding: 16,
     marginBottom: 16,
+  },
+  cancelledAlertCardAmber: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
   },
   cancelledAlertHeader: {
     flexDirection: 'row',
@@ -2039,6 +2196,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 12,
   },
+  cancelledAlertIconWrapperAmber: {
+    backgroundColor: '#FEF3C7',
+  },
   cancelledAlertTextCol: {
     flex: 1,
   },
@@ -2048,10 +2208,16 @@ const styles = StyleSheet.create({
     color: '#991B1B',
     marginBottom: 2,
   },
+  cancelledAlertTitleAmber: {
+    color: '#92400E',
+  },
   cancelledAlertSubtext: {
     fontSize: 12.5,
     fontFamily: Fonts.Medium,
     color: '#B91C1C',
+  },
+  cancelledAlertSubtextAmber: {
+    color: '#B45309',
   },
   refundTrackerBox: {
     backgroundColor: '#FFFFFF',

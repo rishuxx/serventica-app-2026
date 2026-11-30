@@ -17,6 +17,7 @@ import {
   StatusBar,
   Image,
   Modal,
+  Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Zap, MapPin, ChevronDown } from 'lucide-react-native';
@@ -36,6 +37,7 @@ import { InstantActiveBookingView } from '../components/InstantActiveBookingView
 import { InstantExtensionSheet } from '../components/InstantExtensionSheet';
 import { InstantErrorState } from '../components/InstantErrorState';
 import { useLocation } from '../../../context/LocationContext';
+import { useAuth } from '../../../context/AuthContext';
 import { LocationItem } from '../../../types/location.types';
 import { getInstantServiceImage } from '../../../assets/images/instant';
 
@@ -103,14 +105,17 @@ interface InstantHubScreenContentProps {
   onBack: () => void;
   categorySlug?: string;
   onOpenSandbox?: () => void;
+  onRequireLogin?: () => void;
 }
 
 const InstantHubScreenContent: React.FC<InstantHubScreenContentProps> = ({
   onBack,
   categorySlug,
   onOpenSandbox,
+  onRequireLogin,
 }) => {
   const insets = useSafeAreaInsets();
+  const { user } = useAuth();
   const topInset = Math.max(
     insets.top,
     Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 16
@@ -448,7 +453,21 @@ const InstantHubScreenContent: React.FC<InstantHubScreenContentProps> = ({
             location={activeLocation}
             quote={quote}
             isSubmitting={isSubmitting}
-            onSubmit={() => submitDispatch(activeLocation)}
+            onSubmit={() => {
+              if (!user) {
+                if (onRequireLogin) {
+                  onRequireLogin();
+                } else {
+                  Alert.alert(
+                    'Login Required',
+                    'Please log in or create an account with your mobile number to place an instant service booking.',
+                    [{ text: 'OK' }]
+                  );
+                }
+                return;
+              }
+              submitDispatch(activeLocation);
+            }}
             onChangeLocation={openSelectLocation}
           />
         )}

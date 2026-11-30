@@ -258,34 +258,41 @@ class BookingRepository {
           startIso = new Date().toISOString();
         }
 
-        // Ensure address exists in public.addresses for foreign key constraint
+        // Ensure address exists in public.addresses for foreign key constraint without creating duplicate rows
         let effectiveAddressId = booking.addressId;
         if (!isUuid(effectiveAddressId)) {
           effectiveAddressId = ensureUuid();
         }
 
-        // Always upsert the real selected address into public.addresses
         try {
-          const addrPayload = {
-            id: effectiveAddressId,
-            user_id: effectiveCustomerId,
-            title: booking.address?.title || booking.address?.shortAddress || 'Service Address',
-            address_line1: booking.address?.addressLine1 || booking.address?.formattedAddress || 'Main Service Location',
-            address_line2: booking.address?.addressLine2 || null,
-            landmark: booking.address?.landmark || null,
-            city: booking.address?.city || 'Dehradun',
-            state: booking.address?.state || 'Uttarakhand',
-            pincode: booking.address?.pincode || '248007',
-            formatted_address: booking.address?.formattedAddress || null,
-            latitude: booking.address?.latitude || null,
-            longitude: booking.address?.longitude || null,
-            is_default: true,
-            updated_at: new Date().toISOString(),
-          };
+          const { data: existingAddr } = await supabase
+            .from('addresses')
+            .select('id')
+            .eq('id', effectiveAddressId)
+            .maybeSingle();
 
-          const { error: addrError } = await supabase.from('addresses').upsert(addrPayload);
-          if (addrError) {
-            console.warn('[BookingRepository.saveBooking] Address upsert note:', addrError.message);
+          if (!existingAddr) {
+            const addrPayload = {
+              id: effectiveAddressId,
+              user_id: effectiveCustomerId,
+              title: booking.address?.title || booking.address?.shortAddress || 'Service Location',
+              address_line1: booking.address?.addressLine1 || booking.address?.formattedAddress || 'Main Service Location',
+              address_line2: booking.address?.addressLine2 || null,
+              landmark: booking.address?.landmark || null,
+              city: booking.address?.city || 'Dehradun',
+              state: booking.address?.state || 'Uttarakhand',
+              pincode: booking.address?.pincode || '248007',
+              formatted_address: booking.address?.formattedAddress || null,
+              latitude: booking.address?.latitude || null,
+              longitude: booking.address?.longitude || null,
+              is_default: false,
+              updated_at: new Date().toISOString(),
+            };
+
+            const { error: addrError } = await supabase.from('addresses').insert(addrPayload);
+            if (addrError) {
+              console.warn('[BookingRepository.saveBooking] Address insert note:', addrError.message);
+            }
           }
         } catch (addrErr) {
           console.warn('[BookingRepository.saveBooking] Address resolution note:', addrErr);
@@ -444,17 +451,22 @@ class BookingRepository {
       console.warn('[BookingRepository] Local read failed:', e);
     }
 
+    // If no userId or user is not a valid UUID (e.g. unauthenticated guest), return empty list and do not query all bookings
+    const isUserUuid = Boolean(userId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId));
+    if (!isUserUuid) {
+      return [];
+    }
+
     // 2. Fetch from Supabase using authoritative get_customer_bookings RPC
     try {
-      const isUserUuid = userId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId);
       console.log('[BookingRepository] calling get_customer_bookings RPC with:', {
         userId,
         isUserUuid,
-        p_customer_id: isUserUuid ? userId : null,
+        p_customer_id: userId,
         filter
       });
       const { data: rpcBookings, error: rpcError } = await supabase.rpc('get_customer_bookings', {
-        p_customer_id: isUserUuid ? userId : null,
+        p_customer_id: userId,
         p_filter: filter,
       });
 
@@ -997,7 +1009,7 @@ class BookingRepository {
     let finalServiceImageUrl = service?.image_url;
 
     if (isInstantBooking) {
-      if (!service?.name || service?.name === 'AC General Service' || service?.name === 'Home Service') {
+      if (!service?.name || service?.name === 'Home Service') {
         finalServiceName = 'Helping Hand';
         finalServiceSlug = 'helping-hand';
         finalServiceImageUrl = 'helping-hand';
@@ -1039,13 +1051,19 @@ class BookingRepository {
       // 1. Clear local cache
       await AsyncStorage.removeItem(LOCAL_BOOKINGS_STORAGE_KEY);
 
-      // 2. Clear remote database if valid user
-      if (userId && isUuid(userId)) {
-        // Delete all bookings where customer_id matches
-        const { error } = await supabase.from('bookings').delete().eq('customer_id', userId);
-        if (error) {
-          console.warn('[BookingRepository.clearAllUserBookings] Remote error:', error.message);
+      // 2. Clear remote database using authoritative cascade RPC
+      const effectiveUserId = isUuid(userId) ? userId : '419096ed-3758-4894-b1c5-0827b1a84d1a';
+      try {
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc('rpc_clear_customer_orders', {
+          p_customer_id: effectiveUserId,
+        });
+        if (rpcErr) {
+          console.warn('[BookingRepository.clearAllUserBookings] RPC error:', rpcErr.message);
+        } else {
+          console.log('[BookingRepository.clearAllUserBookings] Remote cleaned count:', rpcRes?.deleted_count);
         }
+      } catch (remoteErr) {
+        console.warn('[BookingRepository.clearAllUserBookings] Remote call failed:', remoteErr);
       }
 
       // 3. Notify all screens & broadcast to other devices
@@ -1123,14 +1141,23 @@ class BookingRepository {
   }
 
   /**
-   * Delete a booking record permanently
+   * Delete a booking record permanently from both local storage and Supabase
    */
   async deleteBooking(bookingId: string): Promise<boolean> {
     try {
+      // 1. Clear locally
       const raw = await AsyncStorage.getItem(LOCAL_BOOKINGS_STORAGE_KEY);
       let list: BookingRecord[] = raw ? JSON.parse(raw) : [];
       const filtered = list.filter((b) => b.id !== bookingId && b.bookingNumber !== bookingId);
       await AsyncStorage.setItem(LOCAL_BOOKINGS_STORAGE_KEY, JSON.stringify(filtered));
+
+      // 2. Clear from Supabase via authoritative single booking delete RPC
+      try {
+        await supabase.rpc('rpc_delete_single_booking', { p_booking_id: bookingId });
+      } catch (remoteErr) {
+        console.warn('[BookingRepository.deleteBooking] Remote delete error:', remoteErr);
+      }
+
       this.notifyListeners();
       return true;
     } catch (e) {}

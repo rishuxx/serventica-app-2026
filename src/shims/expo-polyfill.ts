@@ -1,5 +1,49 @@
 import { Platform as RNPlatform } from 'react-native';
 
+// Polyfill TextEncoder / TextDecoder for React Native (used by Supabase Realtime / WebSocket / binary payload decode)
+if (typeof (globalThis as any).TextDecoder === 'undefined') {
+  (globalThis as any).TextDecoder = class TextDecoder {
+    encoding: string;
+    fatal: boolean;
+    ignoreBOM: boolean;
+    constructor(label: string = 'utf-8', options: any = {}) {
+      this.encoding = label.toLowerCase();
+      this.fatal = !!options.fatal;
+      this.ignoreBOM = !!options.ignoreBOM;
+    }
+    decode(input?: ArrayBufferView | ArrayBuffer | null, options?: any): string {
+      if (!input) return '';
+      const buffer = input instanceof ArrayBuffer 
+        ? new Uint8Array(input) 
+        : new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+      
+      let str = '';
+      for (let i = 0; i < buffer.length; i++) {
+        str += String.fromCharCode(buffer[i]);
+      }
+      try {
+        return decodeURIComponent(escape(str));
+      } catch {
+        return str;
+      }
+    }
+  };
+}
+
+if (typeof (globalThis as any).TextEncoder === 'undefined') {
+  (globalThis as any).TextEncoder = class TextEncoder {
+    encoding: string = 'utf-8';
+    encode(input: string = ''): Uint8Array {
+      const unescaped = unescape(encodeURIComponent(input));
+      const arr = new Uint8Array(unescaped.length);
+      for (let i = 0; i < unescaped.length; i++) {
+        arr[i] = unescaped.charCodeAt(i);
+      }
+      return arr;
+    }
+  };
+}
+
 // Polyfill process.env.EXPO_OS if missing
 if (typeof process !== 'undefined') {
   if (!process.env) {
@@ -159,6 +203,10 @@ const createModuleProxy = () => {
           modulesConstants: {},
         } as Record<string, any>;
 
+        if (moduleName === 'ExpoGo' || moduleName === 'ExpoUpdates') {
+          return undefined;
+        }
+
         target[moduleName] = new Proxy(moduleObj, {
           get: (modTarget, propName: string) => {
             if (typeof propName !== 'string') return undefined;
@@ -187,8 +235,13 @@ const setupExpoGlobal = () => {
     if (!existingExpo.NativeModule) existingExpo.NativeModule = NativeModule;
     if (!existingExpo.SharedObject) existingExpo.SharedObject = SharedObject;
     if (!existingExpo.SharedRef) existingExpo.SharedRef = SharedRef;
-    if (!existingExpo.modules.ExpoFontLoader) {
-      existingExpo.modules.ExpoFontLoader = expoFontLoaderStub;
+    try {
+      if (!existingExpo.modules.ExpoFontLoader) {
+        existingExpo.modules.ExpoFontLoader = expoFontLoaderStub;
+      }
+    } catch {
+      // In native Expo Go / Hermes (especially on iOS), expo.modules is a sealed native HostObject
+      // and cannot be modified from JS. We safely catch and ignore this.
     }
     return;
   }
@@ -218,8 +271,14 @@ const setupExpoGlobal = () => {
     if (!existingExpo.SharedRef) existingExpo.SharedRef = SharedRef;
     if (!existingExpo.modules) {
       existingExpo.modules = createModuleProxy();
-    } else if (!existingExpo.modules.ExpoFontLoader) {
-      existingExpo.modules.ExpoFontLoader = expoFontLoaderStub;
+    } else {
+      try {
+        if (!existingExpo.modules.ExpoFontLoader) {
+          existingExpo.modules.ExpoFontLoader = expoFontLoaderStub;
+        }
+      } catch {
+        // Sealed native HostObject on iOS/Expo Go
+      }
     }
   }
   

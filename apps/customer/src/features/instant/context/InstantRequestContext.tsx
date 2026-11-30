@@ -778,7 +778,7 @@ export const InstantRequestProvider: React.FC<{
           });
         } else if (s === 'SERVICE_COMPLETED' || s === 'CLOSED' || s === 'COMPLETED') {
           onCompleted({});
-        } else if (s === 'CANCELLED_BY_CUSTOMER' || s === 'CANCELLED_BY_PARTNER' || s === 'CANCELLED') {
+        } else if (s === 'CANCELLED_BY_CUSTOMER' || s === 'CANCELLED_BY_PARTNER' || s === 'CANCELLED_BY_SYSTEM' || s === 'CANCELLED') {
           setActiveBooking((prev) => (prev ? { ...prev, status: 'CANCELLED' } : null));
           setStep('HUB');
         }

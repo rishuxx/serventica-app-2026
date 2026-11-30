@@ -6,6 +6,7 @@ interface InstantFulfillmentScreenProps {
   categoryName?: string;
   categorySlug?: string;
   onOpenSandbox?: () => void;
+  onRequireLogin?: () => void;
 }
 
 export const InstantFulfillmentScreen: React.FC<InstantFulfillmentScreenProps> = ({
@@ -13,12 +14,14 @@ export const InstantFulfillmentScreen: React.FC<InstantFulfillmentScreenProps> =
   categoryName = 'Cleaning & Househelp',
   categorySlug = 'home-cleaning',
   onOpenSandbox,
+  onRequireLogin,
 }) => {
   return (
     <InstantHubScreen
       onBack={onBack}
       categorySlug={categorySlug}
       onOpenSandbox={onOpenSandbox}
+      onRequireLogin={onRequireLogin}
     />
   );
 };

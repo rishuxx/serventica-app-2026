@@ -76,21 +76,29 @@ export class PaymentOrchestratorService {
     const userId = params.userId || '00000000-0000-0000-0000-000000000001';
     const orchestratorName: PaymentProviderName = params.preferredOrchestrator || 'RAZORPAY';
 
-    // Pre-insert / upsert selected address into public.addresses so foreign key constraint succeeds and database has real address details
+    // Pre-insert address if missing from public.addresses so foreign key constraint succeeds without overwriting existing addresses
     try {
       if (params.addressId && isUuid(params.addressId)) {
-        await supabase.from('addresses').upsert({
-          id: params.addressId,
-          user_id: isUuid(userId) ? userId : null,
-          title: params.shortAddress || 'Service Address',
-          address_line1: params.formattedAddress || 'Main Service Location',
-          city: params.city || 'Dehradun',
-          state: 'Uttarakhand',
-          pincode: '248007',
-          formatted_address: params.formattedAddress,
-          is_default: true,
-          updated_at: new Date().toISOString(),
-        });
+        const { data: existingAddr } = await supabase
+          .from('addresses')
+          .select('id')
+          .eq('id', params.addressId)
+          .maybeSingle();
+
+        if (!existingAddr) {
+          await supabase.from('addresses').insert({
+            id: params.addressId,
+            user_id: isUuid(userId) ? userId : null,
+            title: params.shortAddress || 'Service Location',
+            address_line1: params.formattedAddress || 'Main Service Location',
+            city: params.city || 'Dehradun',
+            state: 'Uttarakhand',
+            pincode: '248007',
+            formatted_address: params.formattedAddress,
+            is_default: false,
+            updated_at: new Date().toISOString(),
+          });
+        }
       }
     } catch (e) {
       console.warn('[PaymentOrchestrator] Address pre-sync note:', e);
@@ -161,17 +169,6 @@ export class PaymentOrchestratorService {
 
     // Handle Pay After Service (COD)
     if (params.paymentMethod === 'COD') {
-      await this.confirmPaymentOnServer({
-        paymentId: session.paymentId,
-        provider: 'COD',
-        providerPaymentId: `COD_${session.bookingNumber}`,
-        providerOrderId: `COD_ORD_${session.bookingNumber}`,
-        providerSignature: 'COD_AUTH',
-        paymentMethod: 'Cash on Delivery',
-      });
-
-      await this.persistLocalBooking(session.bookingId, session.bookingNumber, params, 'Cash on Delivery', session.amountRupees);
-
       return {
         success: true,
         bookingId: session.bookingId,
@@ -181,7 +178,7 @@ export class PaymentOrchestratorService {
         amount: session.amountRupees,
         currency: session.currency,
         paymentMethod: 'Cash on Delivery',
-        status: 'CAPTURED',
+        status: 'PAYMENT_PENDING',
       };
     }
 

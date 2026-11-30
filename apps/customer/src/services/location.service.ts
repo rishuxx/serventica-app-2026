@@ -7,8 +7,124 @@ export interface GeocodingProvider {
   reverseGeocode(lat: number, lon: number): Promise<LocationItem | null>;
 }
 
+export class MapboxGeocodingProvider implements GeocodingProvider {
+  private mapboxToken: string;
+
+  constructor(token?: string) {
+    this.mapboxToken =
+      token ||
+      ServenticaEnvironment.mapbox.accessToken ||
+      process.env.EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN ||
+      process.env.MAPBOX_ACCESS_TOKEN ||
+      '';
+  }
+
+  async search(query: string, biasCoords?: { lat: number; lon: number }): Promise<LocationItem[]> {
+    if (!query || query.trim().length < 2) return [];
+
+    try {
+      const centerLat = biasCoords?.lat ?? 30.3165;
+      const centerLon = biasCoords?.lon ?? 78.0322;
+      const encoded = encodeURIComponent(query.trim());
+      const proximity = `${centerLon},${centerLat}`;
+      const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encoded}.json?access_token=${this.mapboxToken}&country=in&proximity=${proximity}&limit=8&language=en`;
+
+      const res = await fetch(url);
+      if (!res.ok) return [];
+
+      const data: any = await res.json();
+      if (!data || !Array.isArray(data.features)) return [];
+
+      return data.features.map((f: any) => {
+        const [lon, lat] = f.center || [null, null];
+        let city = 'Dehradun';
+        let state = 'Uttarakhand';
+        let postalCode = '';
+        let locality = f.text || '';
+
+        if (Array.isArray(f.context)) {
+          for (const ctx of f.context) {
+            const id: string = ctx.id || '';
+            if (id.startsWith('place')) city = ctx.text;
+            else if (id.startsWith('region')) state = ctx.text;
+            else if (id.startsWith('postcode')) postalCode = ctx.text;
+            else if (id.startsWith('locality') || id.startsWith('neighborhood')) locality = ctx.text;
+          }
+        }
+
+        const short = f.text || locality || city;
+        const formatted = f.place_name || [short, city, state].filter(Boolean).join(', ');
+
+        return {
+          latitude: lat,
+          longitude: lon,
+          shortAddress: short,
+          formattedAddress: formatted,
+          city,
+          state,
+          postalCode,
+          country: 'India',
+          road: f.text || locality,
+          suburb: locality,
+        };
+      });
+    } catch (err) {
+      console.warn('Mapbox Places search error:', err);
+      return [];
+    }
+  }
+
+  async reverseGeocode(lat: number, lon: number): Promise<LocationItem | null> {
+    try {
+      const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${lon},${lat}.json?access_token=${this.mapboxToken}&country=in&language=en`;
+      const res = await fetch(url);
+      if (!res.ok) return null;
+
+      const data: any = await res.json();
+      if (!data || !Array.isArray(data.features) || data.features.length === 0) return null;
+
+      const topFeature = data.features[0];
+      let city = 'Dehradun';
+      let state = 'Uttarakhand';
+      let postalCode = '';
+      let road = topFeature.text || '';
+      let suburb = '';
+
+      if (Array.isArray(topFeature.context)) {
+        for (const ctx of topFeature.context) {
+          const id: string = ctx.id || '';
+          if (id.startsWith('place')) city = ctx.text;
+          else if (id.startsWith('region')) state = ctx.text;
+          else if (id.startsWith('postcode')) postalCode = ctx.text;
+          else if (id.startsWith('locality') || id.startsWith('neighborhood')) suburb = ctx.text;
+        }
+      }
+
+      const short = road && road !== city ? `${road}, ${city}` : (suburb ? `${suburb}, ${city}` : city);
+      const formatted = topFeature.place_name || `${short}, ${state}`;
+
+      return {
+        latitude: lat,
+        longitude: lon,
+        shortAddress: short,
+        formattedAddress: formatted,
+        city,
+        state,
+        postalCode,
+        country: 'India',
+        road: road || suburb,
+        suburb,
+      };
+    } catch (err) {
+      console.warn('Mapbox reverse geocode error:', err);
+      return null;
+    }
+  }
+}
+
 export class GoogleGeocodingProvider implements GeocodingProvider {
   private apiKey: string;
+  private mapboxProvider: MapboxGeocodingProvider;
   private fallbackProvider: GeocodingProvider;
 
   constructor(apiKey?: string) {
@@ -18,6 +134,7 @@ export class GoogleGeocodingProvider implements GeocodingProvider {
       process.env.GOOGLE_MAPS_API_KEY ||
       ServenticaEnvironment?.googleMaps?.apiKey ||
       'AIzaSyAasVoqGTlhp66ydhb7sLMBLHRr36awF6g';
+    this.mapboxProvider = new MapboxGeocodingProvider();
     this.fallbackProvider = new NominatimGeocodingProvider();
   }
 
@@ -124,16 +241,38 @@ export class GoogleGeocodingProvider implements GeocodingProvider {
         }
       }
 
-      // 2. Seamless high-accuracy fallback to Nominatim & OpenStreetMap for any local colonies
-      return this.fallbackProvider.search(query);
+      // 2. Mapbox Places fallback
+      const mapboxResults = await this.mapboxProvider.search(query, biasCoords);
+      if (mapboxResults.length > 0) {
+        return mapboxResults;
+      }
+
+      // 3. Fallback to Nominatim & OpenStreetMap
+      return this.fallbackProvider.search(query, biasCoords);
     } catch (err) {
       console.warn('Google Places API (New) search error, falling back:', err);
-      return this.fallbackProvider.search(query);
+      try {
+        const mapboxResults = await this.mapboxProvider.search(query, biasCoords);
+        if (mapboxResults.length > 0) return mapboxResults;
+      } catch (mErr) {
+        // continue
+      }
+      return this.fallbackProvider.search(query, biasCoords);
     }
   }
 
 
   async reverseGeocode(lat: number, lon: number): Promise<LocationItem | null> {
+    // 1. Try Mapbox Reverse Geocoding first for high reliability in India
+    try {
+      const mapboxLoc = await this.mapboxProvider.reverseGeocode(lat, lon);
+      if (mapboxLoc && mapboxLoc.shortAddress && !mapboxLoc.shortAddress.startsWith('GPS:')) {
+        return mapboxLoc;
+      }
+    } catch (mErr) {
+      console.warn('Mapbox reverse geocode fallback to Google:', mErr);
+    }
+
     if (!this.apiKey) {
       return this.fallbackProvider.reverseGeocode(lat, lon);
     }
@@ -141,7 +280,14 @@ export class GoogleGeocodingProvider implements GeocodingProvider {
     try {
       const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lon}&key=${this.apiKey}`;
       const res = await fetch(url);
-      const data: any = await res.json();
+      if (!res.ok) {
+        return this.fallbackProvider.reverseGeocode(lat, lon);
+      }
+      const text = await res.text();
+      if (!text || !text.trim()) {
+        return this.fallbackProvider.reverseGeocode(lat, lon);
+      }
+      const data: any = JSON.parse(text);
 
       if (data.status === 'OK' && Array.isArray(data.results) && data.results.length > 0) {
         const topResult = data.results[0];
@@ -279,8 +425,10 @@ class NominatimGeocodingProvider implements GeocodingProvider {
       );
 
       if (response.ok) {
-        const data: any = await response.json();
-        if (data && data.address) {
+        const text = await response.text();
+        if (text && text.trim()) {
+          const data: any = JSON.parse(text);
+          if (data && data.address) {
           const addr = data.address;
           const road =
             addr.road ||
@@ -323,7 +471,8 @@ class NominatimGeocodingProvider implements GeocodingProvider {
           };
         }
       }
-    } catch (err) {
+    }
+  } catch (err) {
       console.warn('Nominatim reverse error:', err);
     }
 
@@ -333,8 +482,10 @@ class NominatimGeocodingProvider implements GeocodingProvider {
         `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`
       );
       if (bdcRes.ok) {
-        const bdc: any = await bdcRes.json();
-        const city = bdc.city || bdc.locality || bdc.principalSubdivision || 'Nearby';
+        const text = await bdcRes.text();
+        if (text && text.trim()) {
+          const bdc: any = JSON.parse(text);
+          const city = bdc.city || bdc.locality || bdc.principalSubdivision || 'Nearby';
         const locality = bdc.locality || bdc.localityInfo?.administrative?.[0]?.name || '';
         const state = bdc.principalSubdivision || '';
         const country = bdc.countryName || 'India';
@@ -354,6 +505,7 @@ class NominatimGeocodingProvider implements GeocodingProvider {
           country,
           road: locality,
         };
+        }
       }
     } catch (bdcErr) {
       console.warn('BigDataCloud fallback error:', bdcErr);

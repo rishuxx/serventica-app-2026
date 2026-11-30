@@ -75,9 +75,17 @@ export class PartnerMatchingService {
           ? p.partner_presence_sessions[0]
           : p.partner_presence_sessions;
 
-        // Partner coordinates fallback to Dehradun pilot center if presence session is newly initialized
-        const partnerLat = Number(session?.current_latitude ?? 30.343866);
-        const partnerLng = Number(session?.current_longitude ?? 77.953231);
+        // Filter out professionals without actual validated GPS coordinates
+        if (!session?.current_latitude || !session?.current_longitude) {
+          continue;
+        }
+
+        const partnerLat = Number(session.current_latitude);
+        const partnerLng = Number(session.current_longitude);
+
+        if (isNaN(partnerLat) || isNaN(partnerLng) || partnerLat < -90 || partnerLat > 90 || partnerLng < -180 || partnerLng > 180) {
+          continue;
+        }
 
         const dist = this.haversineDistance(
           customerCoordinates.latitude,

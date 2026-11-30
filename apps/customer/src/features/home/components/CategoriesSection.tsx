@@ -8,7 +8,7 @@ import {
   Dimensions,
 } from 'react-native';
 import { HomeCategoryItem } from '../../../types/home.types';
-import { AssetRegistry } from '../../../services/home.service';
+import { AssetRegistry, resolveCatalogImage } from '../../../services/home.service';
 import { ServenticaTokens } from '../../../../../../packages/design-system/src';
 
 const { width } = Dimensions.get('window');
@@ -27,7 +27,7 @@ export const CategoriesSection: React.FC<CategoriesSectionProps> = React.memo(({
     <View style={styles.container}>
       <View style={styles.row}>
         {categories.slice(0, 3).map((category, index) => {
-          const imageSource = AssetRegistry[category.image_url] || AssetRegistry.category_services;
+          const imageSource = resolveCatalogImage(category.image_url) || AssetRegistry.category_services;
           const key = category.id ? `home_cat_sec_${category.id}` : `home_cat_sec_${index}`;
           return (
             <View key={key} style={styles.cardWrapper}>

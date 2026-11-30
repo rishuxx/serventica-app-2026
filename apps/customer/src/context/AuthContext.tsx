@@ -189,23 +189,61 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
     const appStateSub = AppState.addEventListener('change', handleAppStateChange);
 
-    // 4. Handle OAuth Deep Links
+    // 4. Handle OAuth Deep Links (supports both hash fragment & PKCE query code exchange)
     const handleDeepLink = async ({ url }: { url: string }) => {
-      if (url && url.includes('access_token')) {
-        const params = new URLSearchParams(url.split('#')[1] || url.split('?')[1]);
-        const accessToken = params.get('access_token');
-        const refreshToken = params.get('refresh_token');
+      console.log('[AuthContext] Received deep link:', url);
+      if (!url) return;
 
-        if (accessToken && refreshToken) {
-          await supabase.auth.setSession({
-            access_token: accessToken,
-            refresh_token: refreshToken,
-          });
+      try {
+        // Case A: PKCE Authorization Code flow (?code=...)
+        if (url.includes('code=')) {
+          console.log('[AuthContext] Exchanging OAuth authorization code for session...');
+          const { data, error } = await supabase.auth.exchangeCodeForSession(url);
+          if (error) {
+            console.warn('[AuthContext] exchangeCodeForSession failed:', error.message);
+          } else if (data?.session) {
+            console.log('[AuthContext] Successfully exchanged OAuth code for user:', data.session.user.id);
+            setSession(data.session);
+            setUser(data.session.user);
+            setAuthState('AUTHENTICATED');
+          }
+          return;
         }
+
+        // Case B: Implicit Grant with hash tokens (#access_token=...&refresh_token=...)
+        if (url.includes('access_token')) {
+          const params = new URLSearchParams(url.split('#')[1] || url.split('?')[1]);
+          const accessToken = params.get('access_token');
+          const refreshToken = params.get('refresh_token');
+
+          if (accessToken && refreshToken) {
+            const { data, error } = await supabase.auth.setSession({
+              access_token: accessToken,
+              refresh_token: refreshToken,
+            });
+            if (error) {
+              console.warn('[AuthContext] setSession failed:', error.message);
+            } else if (data?.session) {
+              setSession(data.session);
+              setUser(data.session.user);
+              setAuthState('AUTHENTICATED');
+            }
+          }
+        }
+      } catch (err: any) {
+        console.warn('[AuthContext] Deep link processing exception:', err);
       }
     };
 
+    // Listen for incoming deep link events while the app is running in background/foreground
     const urlSub = Linking.addEventListener('url', handleDeepLink);
+
+    // Also check for cold-start deep link (when app was opened directly from the browser redirect)
+    Linking.getInitialURL().then((initialUrl) => {
+      if (initialUrl) {
+        handleDeepLink({ url: initialUrl });
+      }
+    });
 
     return () => {
       mounted = false;

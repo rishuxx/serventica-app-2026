@@ -69,6 +69,8 @@ export class ServiceabilityService {
         'ghaziabad',
         'bengaluru',
         'bangalore',
+        'uttarakhand',
+        'india',
         'mountain view', // development & emulator testing zone
         'san jose',
         'sunnyvale',
@@ -76,17 +78,28 @@ export class ServiceabilityService {
 
       const locationCity = (location.city || '').toLowerCase();
       const locationFull = (location.formattedAddress || '').toLowerCase();
+      const locationShort = (location.shortAddress || '').toLowerCase();
 
       const isMatch = activeCities.some(
-        (c) => locationCity.includes(c) || locationFull.includes(c)
+        (c) => locationCity.includes(c) || locationFull.includes(c) || locationShort.includes(c)
       );
 
-      if (isMatch) {
+      // Coordinate-based geofence fallback: Greater Dehradun & surrounding regions
+      // Lat: 29.5 to 30.8, Lon: 77.4 to 78.6
+      const isWithinPilotCoords =
+        location.latitude != null &&
+        location.longitude != null &&
+        location.latitude >= 29.5 &&
+        location.latitude <= 30.8 &&
+        location.longitude >= 77.4 &&
+        location.longitude <= 78.6;
+
+      if (isMatch || isWithinPilotCoords) {
         return {
           isServiceable: true,
           zoneName: location.city || 'Standard Service Zone',
           estimatedDeliveryTime: '20 minutes',
-          message: `Serventica services available in ${location.city}`,
+          message: `Serventica services available in ${location.city || 'your area'}`,
         };
       }
 
