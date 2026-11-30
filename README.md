@@ -2,8 +2,6 @@
 
 Production-grade quick-commerce home services & on-demand workforce marketplace platform.
 
-![Serventica Home Experience](docs/screenshots/serventica_hero_latest.png)
-
 ## Overview & Current State
 
 ### Customer App Home UI/UX Architecture
