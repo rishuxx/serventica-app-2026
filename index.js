@@ -2,6 +2,9 @@ import './src/shims/expo-polyfill';
 import { AppRegistry } from 'react-native';
 import App from './App';
 import appConfig from './app.json';
+import { registerCustomerBackgroundNotificationHandler } from './apps/customer/src/notifications/notificationService';
+
+registerCustomerBackgroundNotificationHandler();
 
 const appName = appConfig.name || appConfig.expo?.name || 'ServenticaApp';
 

@@ -81,6 +81,15 @@ yarn-error.log
 # Temporary root testing captures (keep docs/screenshots)
 /*_dump.xml
 /*.xml
+
+# Firebase service account & mobile config credentials (never commit)
+firebase-service-account.json
+**/firebase-service-account.json
+*-firebase-adminsdk-*.json
+google-services.json
+**/google-services.json
+google-services.json
+**/google-services.json
 supabase/.temp/
 otp_test_app/
 /*.png
@@ -98,4 +107,13 @@ CHAT_HISTORY.md
 docs/CHAT_HISTORY_*.md
 docs/chat_transcripts/
 *.xml
+
+# Firebase service account & mobile config credentials (never commit)
+firebase-service-account.json
+**/firebase-service-account.json
+*-firebase-adminsdk-*.json
+google-services.json
+**/google-services.json
+google-services.json
+**/google-services.json
 

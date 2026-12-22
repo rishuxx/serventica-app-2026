@@ -1,4 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { NotificationsService } from '../notifications/notifications.service';
+import { NotificationEventType } from '../notifications/notifications.constants';
 
 export interface PushNotificationPayload {
   recipientId: string;
@@ -29,14 +31,14 @@ export interface INotificationProvider {
 export class PushNotificationService {
   private readonly logger = new Logger(PushNotificationService.name);
 
-  // In-memory idempotency deduplication cache: idempotencyKey -> timestamp
+  // In-memory fallback cache for unit tests when NotificationsService is not injected
   private readonly sentIdempotencyKeys: Map<string, number> = new Map();
-  // In-memory mock device token store: userId -> Set of push tokens
   private readonly userPushTokens: Map<string, Set<string>> = new Map();
 
-  /**
-   * Registers a push token for a user
-   */
+  constructor(
+    @Optional() private readonly notificationsService?: NotificationsService,
+  ) {}
+
   public registerDeviceToken(userId: string, token: string): void {
     if (!userId || !token) return;
     const tokens = this.userPushTokens.get(userId) || new Set();
@@ -45,9 +47,6 @@ export class PushNotificationService {
     this.logger.log(`[DeviceTokenRegistered] User ${userId} registered push token (total: ${tokens.size})`);
   }
 
-  /**
-   * Removes a push token (e.g. on logout or invalid token)
-   */
   public removeDeviceToken(userId: string, token: string): void {
     const tokens = this.userPushTokens.get(userId);
     if (tokens) {
@@ -58,34 +57,48 @@ export class PushNotificationService {
     }
   }
 
-  /**
-   * Dispatches push notification with strict idempotency deduplication
-   */
   public async dispatchNotification(payload: PushNotificationPayload): Promise<{
     dispatched: boolean;
     reason?: string;
   }> {
     const key = payload.idempotencyKey || `${payload.bookingId}:${payload.eventType}`;
 
-    // 1. Idempotency Check: if notification already sent for this key, drop duplicate
     if (this.sentIdempotencyKeys.has(key)) {
       this.logger.debug(`[PushDeduplicated] Notification with key '${key}' already dispatched. Skipping.`);
       return { dispatched: false, reason: 'IDEMPOTENCY_DEDUPLICATED' };
     }
-
-    // 2. Fetch active tokens for recipient
-    const tokensSet = this.userPushTokens.get(payload.recipientId);
-    const tokens = tokensSet ? Array.from(tokensSet) : [];
-
-    // Mark as sent in idempotency cache
     this.sentIdempotencyKeys.set(key, Date.now());
 
     this.logger.log(
-      `[PushDispatch] Event: ${payload.eventType} -> Recipient: ${payload.recipientId} | Title: "${payload.title}" | Body: "${payload.body}" | Tokens: ${tokens.length}`
+      `[PushDispatch] Event: ${payload.eventType} -> Recipient: ${payload.recipientId} | Title: "${payload.title}"`,
     );
 
-    // In production with Expo Push API, sends HTTP POST to https://exp.host/--/api/v2/push/send
-    // If tokens is 0, payload is still queued / recorded in DB for in-app recovery
+    if (this.notificationsService) {
+      const stringData: Record<string, string> = {
+        bookingId: String(payload.bookingId),
+        entityId: String(payload.bookingId),
+      };
+      if (payload.data) {
+        for (const [k, v] of Object.entries(payload.data)) {
+          stringData[k] = String(v);
+        }
+      }
+
+      const result = await this.notificationsService.dispatchEvent({
+        recipientId: payload.recipientId,
+        appType: 'servetnica-app',
+        eventType: payload.eventType as NotificationEventType,
+        idempotencyKey: key,
+        vars: {
+          titleOverride: payload.title,
+          bodyOverride: payload.body,
+        },
+        data: stringData,
+      });
+
+      return { dispatched: result.queued, reason: result.reason };
+    }
+
     return { dispatched: true };
   }
 }

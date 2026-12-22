@@ -1,8 +1,14 @@
 // Expo's runtime initializes before index.js. Use React Native's real network transport.
 process.env.EXPO_PUBLIC_USE_RN_FETCH ??= 'true';
 
-const { getDefaultConfig } = require('expo/metro-config');
+const fs = require('fs');
 const path = require('path');
+const envFile = path.resolve(__dirname, '.env');
+if (fs.existsSync(envFile) && typeof process.loadEnvFile === 'function') {
+  process.loadEnvFile(envFile);
+}
+
+const { getDefaultConfig } = require('expo/metro-config');
 
 const config = getDefaultConfig(__dirname);
 
@@ -18,6 +24,19 @@ config.resolver.blockList = [
   new RegExp(`^${path.resolve(__dirname, 'android').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*`),
   new RegExp(`^${path.resolve(__dirname, 'ios').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*`),
   new RegExp(`^${path.resolve(__dirname, 'apps/customer/node_modules').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*`),
+  new RegExp(`^${path.resolve(__dirname, 'apps/api').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*`),
+  new RegExp(`^${path.resolve(__dirname, 'apps/admin').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*`),
+  new RegExp(`^${path.resolve(__dirname, 'supabase').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*`),
+  new RegExp(`^${path.resolve(__dirname, 'downloaded_extracted').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*`),
+  new RegExp(`^${path.resolve(__dirname, 'temp_export').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*`),
+  new RegExp(`^${path.resolve(__dirname, 'dist').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*`),
+  new RegExp(`^${path.resolve(__dirname, '.turbo').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*`),
+  new RegExp(`^${path.resolve(__dirname, 'docs').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*`),
+  new RegExp(`^${path.resolve(__dirname, 'scripts').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*`),
+  new RegExp(`^${path.resolve(__dirname, 'security').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*`),
+  new RegExp(`^${path.resolve(__dirname, 'data').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*`),
+  new RegExp(`^${path.resolve(__dirname, 'otp_test_app').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*`),
+  new RegExp(`^${path.resolve(__dirname, '.git').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*`),
 ];
 
 config.resolver.nodeModulesPaths = [

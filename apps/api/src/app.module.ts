@@ -8,6 +8,7 @@ import { FulfillmentModule } from './fulfillment/fulfillment.module';
 import { FinanceModule } from './finance/finance.module';
 import { PartnerModule } from './partner/partner.module';
 import { AdminModule } from './admin/admin.module';
+import { NotificationsModule } from './notifications/notifications.module';
 
 /**
  * SERVENTICA — Root Application Module
@@ -45,6 +46,7 @@ import { AdminModule } from './admin/admin.module';
     FinanceModule,
     PartnerModule,
     AdminModule,
+    NotificationsModule,
   ],
   controllers: [CustomersController, HealthController],
   providers: [

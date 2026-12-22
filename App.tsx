@@ -27,16 +27,23 @@ import { HomeScreen } from './apps/customer/src/features/home/screens/HomeScreen
 import { ServiceCardShowcaseScreen } from './apps/customer/src/features/showcase/ServiceCardShowcaseScreen';
 import { authService } from './apps/customer/src/services/auth.service';
 import { AuthErrorMapper } from './packages/utils/src';
+import {
+  customerNotificationService,
+  ForegroundNotificationPayload,
+} from './apps/customer/src/notifications/notificationService';
+import { ForegroundNotificationBanner } from './apps/customer/src/notifications/ForegroundNotificationBanner';
 
 type UnauthScreen = 'SPLASH' | 'LOGIN' | 'OTP';
 
 function RootNavigator() {
-  const { authState, profile, sendOtp, verifyOtp } = useAuth();
+  const { authState, user, profile, sendOtp, verifyOtp } = useAuth();
   const [splashFinished, setSplashFinished] = useState(false);
   const [unauthScreen, setUnauthScreen] = useState<UnauthScreen>('LOGIN');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [bannerNotification, setBannerNotification] = useState<ForegroundNotificationPayload | null>(null);
+  const lastAuthedUserIdRef = React.useRef<string | null>(null);
 
   // Guarantee splash screen is visible for at least 2.5 seconds on every launch
   useEffect(() => {
@@ -49,11 +56,20 @@ function RootNavigator() {
 
   // When authState transitions to UNAUTHENTICATED (e.g. on logout), ensure screen is LOGIN rather than OTP
   useEffect(() => {
-    if (authState === 'UNAUTHENTICATED') {
+    if (authState === 'AUTHENTICATED' && user?.id) {
+      lastAuthedUserIdRef.current = user.id;
+      customerNotificationService.setForegroundBannerHandler(setBannerNotification);
+      void customerNotificationService.initializeForUser(user.id);
+    } else if (authState === 'UNAUTHENTICATED') {
+      if (lastAuthedUserIdRef.current) {
+        void customerNotificationService.deactivateOnLogout(lastAuthedUserIdRef.current);
+        lastAuthedUserIdRef.current = null;
+      }
+      customerNotificationService.setForegroundBannerHandler(null);
       setUnauthScreen('LOGIN');
       setErrorMessage(null);
     }
-  }, [authState]);
+  }, [authState, user?.id]);
 
   // 2. Request OTP via Supabase Auth (authoritative phone-only input)
   const handleGetOtp = async (phone: string) => {
@@ -174,9 +190,16 @@ function RootNavigator() {
   // Authenticated state: Direct to Home Screen
   if (authState === 'AUTHENTICATED') {
     return (
-      <HomeScreen
-        onOpenAccount={() => {}}
-      />
+      <View style={{ flex: 1 }}>
+        <HomeScreen
+          onOpenAccount={() => {}}
+        />
+        <ForegroundNotificationBanner
+          notification={bannerNotification}
+          onPress={() => setBannerNotification(null)}
+          onDismiss={() => setBannerNotification(null)}
+        />
+      </View>
     );
   }
 

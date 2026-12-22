@@ -9,6 +9,7 @@ import {
   Platform,
   ActivityIndicator,
   Pressable,
+  AppState,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
@@ -38,6 +39,23 @@ export const CustomerOtpScreen: React.FC<CustomerOtpScreenProps> = ({
   const [cooldown, setCooldown] = useState(RESEND_COOLDOWN_SECONDS);
   const inputRef = useRef<TextInput>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const endTimeRef = useRef<number>(Date.now() + RESEND_COOLDOWN_SECONDS * 1000);
+
+  const syncCooldown = () => {
+    const remaining = Math.max(0, Math.ceil((endTimeRef.current - Date.now()) / 1000));
+    setCooldown(remaining);
+    if (remaining <= 0 && timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  const startCooldown = () => {
+    endTimeRef.current = Date.now() + RESEND_COOLDOWN_SECONDS * 1000;
+    setCooldown(RESEND_COOLDOWN_SECONDS);
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = setInterval(syncCooldown, 1000);
+  };
 
   const cleanDigits = phoneNumber.replace(/\D/g, '');
   const tenDigits = cleanDigits.length > 10 ? cleanDigits.slice(-10) : cleanDigits;
@@ -45,22 +63,18 @@ export const CustomerOtpScreen: React.FC<CustomerOtpScreenProps> = ({
 
   const isValidOtp = otpCode.length === OTP_LENGTH;
 
-  // Countdown timer for Resend
+  // Countdown timer for Resend (wall-clock based so it stays accurate across app switches)
   useEffect(() => {
-    setCooldown(RESEND_COOLDOWN_SECONDS);
-    if (timerRef.current) clearInterval(timerRef.current);
+    startCooldown();
 
-    timerRef.current = setInterval(() => {
-      setCooldown((prev) => {
-        if (prev <= 1) {
-          if (timerRef.current) clearInterval(timerRef.current);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        syncCooldown();
+      }
+    });
 
     return () => {
+      appStateSub.remove();
       if (timerRef.current) clearInterval(timerRef.current);
     };
   }, [phoneNumber]);
@@ -87,19 +101,7 @@ export const CustomerOtpScreen: React.FC<CustomerOtpScreenProps> = ({
   const handleResend = () => {
     if (cooldown === 0 && !isLoading) {
       setOtpCode('');
-      setCooldown(RESEND_COOLDOWN_SECONDS);
-      if (timerRef.current) clearInterval(timerRef.current);
-
-      timerRef.current = setInterval(() => {
-        setCooldown((prev) => {
-          if (prev <= 1) {
-            if (timerRef.current) clearInterval(timerRef.current);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-
+      startCooldown();
       onResendOtp();
     }
   };
